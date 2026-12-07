@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<!-- PacketTrail {{VERSION}} — see who your computer talked to, in your browser, offline.
+     This single file is the whole program. It is built from the files in src/ by build.py. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="{{CSP}}">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Packet Trail</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' fill='%230a0a0b'/%3E%3Cpath d='M4 12V4h8M28 4h8v8M36 28v8h-8M12 36H4v-8' stroke='%238f8c87' stroke-width='2' fill='none'/%3E%3Cpath d='M14 26L26 14' stroke='%23eceae6' stroke-width='2' stroke-dasharray='2.5 3'/%3E%3Crect x='8' y='24' width='8' height='8' fill='%23eceae6'/%3E%3Crect x='24' y='8' width='8' height='8' fill='%23f01818'/%3E%3C/svg%3E">
+<style>
+{{STYLE}}
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <div class="brand">
+      <svg viewBox="0 0 40 40" aria-hidden="true"><path class="lg-ln" d="M4 12V4h8M28 4h8v8M36 28v8h-8M12 36H4v-8"/><path class="lg-dash" d="M14 26L26 14"/><rect class="lg-sq" x="8" y="24" width="8" height="8"/><rect class="lg-red" x="24" y="8" width="8" height="8"/></svg>
+      <span>Packet Trail</span>
+    </div>
+    <button class="mode" id="mode" type="button" aria-label="Switch between dark and light"><span>Dark</span><i></i><span>Light</span></button>
+  </div>
+
+  <header class="frame stack">
+    <p class="tag">Network recordings <span class="side">offline · v{{VERSION}}</span></p>
+    <h1>See who your computer talked to. <span class="red">Nothing leaves this page.</span></h1>
+    <p class="dim" style="max-width:66ch">Drop in a saved network recording (a capture file) to see every address it reached, the names behind them, what kind of traffic it was and anything that stands out. The recording is read on this computer, and this page cannot connect to the internet.</p>
+    <figure class="fig"><div class="plate">{{FIGURE}}</div>
+      <figcaption>A recording goes in and is read packet by packet. Out comes who talked to whom. Nothing leaves this computer.</figcaption></figure>
+    <div class="note err" id="fatal" hidden></div>
+  </header>
+
+  <section class="frame stack">
+    <p class="tag">Step 1 · choose a recording <span class="side" id="file-name" hidden></span></p>
+    <div class="drop" id="drop">
+      <b>Drop a .pcap or .pcapng file here</b>
+      <div class="rowx" style="justify-content:center">
+        <button class="btn" id="pick" type="button">Choose a file</button>
+        <button class="btn btn-sm" id="example" type="button">Example: a home network</button>
+      </div>
+      <input type="file" id="file" hidden>
+    </div>
+    <div class="stack" id="progress" hidden style="gap:8px"><div class="bar"><i id="fill"></i></div>
+      <div class="rowx"><p class="status" id="status" style="flex:1 1 200px"></p><button class="btn btn-sm" id="cancel" type="button">Cancel</button></div></div>
+    <div class="note" id="msg" hidden role="status"></div>
+
+    <details class="how" id="howto">
+      <summary>No recording yet? How to make one</summary>
+      <div class="how">
+        <p>A web page is not allowed to record network traffic, so the recording is made with another program and then opened here. Record only on a network that is yours or that you have permission to record on. A recording can hold private things (sites visited, unencrypted passwords), so treat the file with care.</p>
+        <h4>Windows, macOS or Linux: Wireshark</h4>
+        <ol>
+          <li>Install <b>Wireshark</b> from wireshark.org. On Windows, accept the Npcap part when the installer offers it.</li>
+          <li>Start it, double-click the connection you are using (Wi-Fi or Ethernet). Recording starts.</li>
+          <li>Use the computer as usual for a few minutes, then press the red square to stop.</li>
+          <li><b>File → Save As</b>, keep the suggested type (pcapng), and open the saved file here.</li>
+        </ol>
+        <h4>Windows, with nothing to install: Packet Monitor</h4>
+        <ol>
+          <li>Right-click the Start button and choose <b>Terminal (Admin)</b>.</li>
+          <li>Start recording, use the computer for a few minutes, then stop and convert:</li>
+        </ol>
+        <pre>pktmon start --capture --comp nics --pkt-size 0 --file-name capture.etl
+pktmon stop
+pktmon etl2pcap capture.etl --out capture.pcapng</pre>
+        <p>Open <code>capture.pcapng</code> here. The <code>.etl</code> file itself cannot be read by this page.</p>
+        <h4>macOS or Linux, in a terminal: tcpdump</h4>
+        <pre>sudo tcpdump -i any -w capture.pcap</pre>
+        <p>Press Ctrl+C to stop, then open <code>capture.pcap</code> here. On macOS, replace <code>any</code> with <code>en0</code> if nothing is recorded.</p>
+      </div>
+    </details>
+
+    <div class="stack" id="result" hidden style="gap:26px">
+      <div class="stack">
+        <p class="tag">Step 2 · read the result</p>
+        <div class="sum" id="sum" role="status"><b id="sum-head"></b><span id="sum-text"></span></div>
+        <div class="flags" id="flags"></div>
+      </div>
+
+      <div class="sec"><h3>The recording</h3>
+        <div class="facts" id="facts"></div>
+        <dl class="kv" id="about-file"></dl>
+      </div>
+
+      <div class="sec"><h3>Activity over time</h3>
+        <div class="chart" id="chart"></div>
+        <div class="axis"><span id="axis-a"></span><span id="axis-mid"></span><span id="axis-b"></span></div>
+      </div>
+
+      <div class="sec"><h3>Kinds of traffic</h3>
+        <p class="small dim" id="transports"></p>
+        <div class="scroll"><table class="tbl" id="services"></table></div>
+      </div>
+
+      <div class="sec" id="outside-sec"><h3 id="outside-head">Outside addresses</h3>
+        <p class="small dim">Every address on the internet that appears in the recording, busiest first. “Sent to it” is what went from your side to that address, “received from it” is what came back.</p>
+        <div class="tools"><input type="search" id="outside-q" placeholder="filter by address, name or service" aria-label="Filter the outside addresses" spellcheck="false"><span class="cnt" id="outside-n"></span></div>
+        <div class="scroll tall"><table class="tbl" id="outside"></table></div>
+      </div>
+
+      <div class="sec" id="sites-sec"><h3 id="sites-head">Sites by name</h3>
+        <p class="small dim">Names that programs sent in clear text when connecting. An encrypted connection hides the pages and the content, not the name of the site.</p>
+        <div class="tools"><input type="search" id="sites-q" placeholder="filter by name" aria-label="Filter the sites" spellcheck="false"><span class="cnt" id="sites-n"></span></div>
+        <div class="scroll"><table class="tbl" id="sites"></table></div>
+      </div>
+
+      <div class="sec" id="dns-sec"><h3 id="dns-head">Names looked up</h3>
+        <p class="small dim">Before connecting to a name, a device asks which address belongs to it. These are the questions in the recording.</p>
+        <div class="tools"><input type="search" id="dns-q" placeholder="filter by name or address" aria-label="Filter the looked-up names" spellcheck="false"><span class="cnt" id="dns-n"></span></div>
+        <div class="scroll"><table class="tbl" id="dns"></table></div>
+      </div>
+
+      <div class="sec" id="logins-sec"><h3>Logins seen in clear text</h3>
+        <p class="small dim">The passwords themselves are in the recording, but this page does not show or save them.</p>
+        <div class="scroll"><table class="tbl" id="logins"></table></div>
+      </div>
+
+      <div class="sec" id="requests-sec"><h3 id="requests-head">Unencrypted web requests</h3>
+        <div class="scroll"><table class="tbl" id="requests"></table></div>
+      </div>
+
+      <div class="sec" id="local-sec"><h3 id="local-head">Devices on the local network</h3>
+        <div class="scroll"><table class="tbl" id="local"></table></div>
+      </div>
+
+      <div class="sec"><h3 id="flows-head">Conversations</h3>
+        <p class="small dim">One row per connection: who started it, where it went, and how it ended.</p>
+        <div class="tools"><input type="search" id="flows-q" placeholder="filter by address, name, service, port or result" aria-label="Filter the conversations" spellcheck="false"><span class="cnt" id="flows-n"></span></div>
+        <div class="scroll tall"><table class="tbl" id="flows"></table></div>
+      </div>
+
+      <div class="stack" id="save-row">
+        <p class="tag">Step 3 · keep the result</p>
+        <div class="rowx">
+          <button class="btn btn-primary" id="save-md" type="button">Save report</button>
+          <button class="btn" id="save-csv" type="button">Conversations as CSV</button>
+          <button class="btn" id="save-json" type="button">Everything as JSON</button>
+          <button class="btn" id="copy-md" type="button">Copy report</button>
+          <button class="btn" id="print" type="button">Print</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="frame stack">
+    <p class="tag">Before you rely on it</p>
+    <ul class="plain">
+      <li><b>Nothing found does not mean safe.</b> Most traffic is encrypted. This page sees who talked to whom and how much, not what was said.</li>
+      <li><b>It shows only what was recorded.</b> Traffic from before or after the recording, or from other devices that your computer cannot hear, is not in it.</li>
+      <li><b>Names are best guesses.</b> A name comes from a lookup or from the first message of a connection. One address can serve many sites.</li>
+      <li><b>A flag is a reason to look, not a verdict.</b> A port scan can be your own security tool, and an unusual port can be an ordinary program.</li>
+      <li><b>The recording is not changed.</b> It is read on this computer and nothing is saved unless you press a save button.</li>
+      <li><b>Browser extensions can read any page.</b> For a sensitive recording, use a private window with extensions switched off.</li>
+    </ul>
+    <footer><span>PacketTrail v{{VERSION}}</span><span>pcap · pcapng · Ethernet · IPv4 · IPv6 · TCP · UDP · DNS · TLS · HTTP</span></footer>
+  </section>
+
+  <details class="frame about" id="about">
+    <summary class="tag">About Packet Trail <span class="side">technical details</span><span class="chev"></span></summary>
+    <div class="about-body">
+      <div><h3>What it is</h3>
+        <p>PacketTrail is a capture-file reader that runs entirely inside one web page. Give it a <code>.pcap</code> or <code>.pcapng</code> file and it lists the hosts in it, resolves them to names from the DNS answers and TLS and HTTP headers found in the same capture, groups the traffic into conversations and services, and raises a short list of findings. There is no server, no installer and no account.</p></div>
+      <div><h3>Why it is useful</h3>
+        <ul>
+          <li><b>A first answer without learning Wireshark.</b> Who did this machine talk to, by name, how much, and did anything look wrong.</li>
+          <li><b>Nothing is uploaded.</b> A capture holds private data. The page's Content Security Policy is <code>default-src 'none'; connect-src 'none'</code>, so the browser itself blocks every network request the page could make. Scripts are allowed by hash only.</li>
+          <li><b>Clear-text logins are found, not shown.</b> The page reports that a password crossed the network unencrypted, to which server and for which user name, without displaying or exporting the password.</li>
+          <li><b>One file.</b> It can be kept on a USB stick and used on a machine that has no network at all.</li>
+        </ul></div>
+      <div><h3>When to use it</h3>
+        <ul>
+          <li>To see what a computer, phone, television or other device contacts when it is switched on or idle.</li>
+          <li>To check whether a program still sends logins without encryption.</li>
+          <li>For a quick triage of a capture before opening it in Wireshark: top talkers, names, failed connections, scans.</li>
+          <li>To hand someone a readable summary of a capture as a report, CSV or JSON.</li>
+        </ul></div>
+      <div><h3>When not to use it</h3>
+        <ul>
+          <li>To record traffic: a web page cannot do that. Use Wireshark, Packet Monitor or tcpdump, then open the file here.</li>
+          <li>To inspect single packets, follow a stream or decrypt anything: that is Wireshark's job.</li>
+          <li>As an intrusion detection system or as proof that a machine is clean.</li>
+          <li>To find out which country or company an address belongs to: this version has no address database (see Limits).</li>
+          <li>On recordings of networks you have no permission to record.</li>
+        </ul></div>
+      <div><h3>How it works</h3>
+        <ul>
+          <li><b>One pass, in pieces.</b> The file is read as a stream and each packet is handled once and then forgotten. Only the counters and a small head of each connection are kept, so the size of the file matters little; the number of separate conversations is what uses memory. A <code>.gz</code> compressed capture is unpacked on the way in.</li>
+          <li><b>File formats.</b> Classic pcap (both byte orders, microsecond and nanosecond) and pcapng (section, interface, enhanced, simple and obsolete packet blocks, name resolution blocks, per-interface time resolution).</li>
+          <li><b>Link layers.</b> Ethernet with VLAN tags, raw IP, Linux cooked (SLL and SLL2) and loopback. Wi-Fi monitor-mode frames are counted but not read.</li>
+          <li><b>Conversations.</b> IPv4 and IPv6 (extension headers are skipped), TCP, UDP and other IP protocols. A conversation is the pair of addresses and ports. For TCP the handshake tells who started it and whether it was accepted, refused or ignored.</li>
+          <li><b>Names.</b> DNS, mDNS and LLMNR answers map addresses to the names that were asked for. The first 4 kB of each direction of a TCP connection are put back in order, and from them come the server name in a TLS ClientHello (SNI), the offered TLS version and ALPN, the HTTP request line with Host and User-Agent, the HTTP status and SSH banners. DHCP requests give local device names; ARP gives hardware addresses.</li>
+          <li><b>Logins.</b> HTTP Basic authorisation, password fields in web forms and in links, FTP and POP3 <code>USER</code>/<code>PASS</code>, IMAP <code>LOGIN</code> and SMTP <code>AUTH PLAIN</code>/<code>LOGIN</code>. Only the user name and the length of the password are kept.</li>
+          <li><b>Findings.</b> Clear-text logins; port scans and sweeps (20 or more refused or unanswered attempts from one address); clear-text login services in use; file sharing, Remote Desktop, Telnet or VNC crossing between a local and a public address; one IP address claimed by two hardware addresses; many very long or non-existent DNS names; plain HTTP sites; outdated TLS; unusual ports; large one-way uploads; outside addresses without a name.</li>
+          <li><b>Safety of the reader.</b> Every offset and length from the file is bounds-checked, and a damaged file stops the reading with what was read so far. Text from the capture is put on the page as text, never as markup. CSV cells that a spreadsheet would run as a formula are neutralised.</li>
+        </ul></div>
+      <div><h3>Limits</h3>
+        <ul>
+          <li><b>No countries and no map.</b> Telling where an address is needs an address database of several megabytes built into the page. Version 0.1 does not include one.</li>
+          <li><b>HTTP/3 (QUIC) names are not read.</b> The name is encrypted in the first packet with a key that can be derived, which this version does not do. Such connections show up as “QUIC (HTTP/3)” and get a name only if their DNS lookup is in the capture.</li>
+          <li>Encrypted DNS (DoH, DoT) and Encrypted Client Hello hide names from any capture reader, this one included.</li>
+          <li>Only the first 4 kB of a connection are examined, so a login later in a long session is missed. Telnet logins are not extracted: only the use of Telnet is reported.</li>
+          <li>IP fragments are counted but not put back together. Tunnels (VPN, GRE, IPv6-in-IPv4) are shown as the tunnel, not what is inside.</li>
+          <li>Which side started a connection is a guess when the capture begins in the middle of it.</li>
+          <li>At most 300,000 separate conversations are kept apart; beyond that, packets are only counted in the totals.</li>
+          <li>Times are shown in this computer's time zone in the page and in UTC in the saved files.</li>
+          <li>This is version 0.1 with automated tests but no independent security review.</li>
+        </ul></div>
+    </div>
+  </details>
+</main>
+<script>
+{{CORE}}
+</script>
+<script>
+var PT_EXAMPLE = "{{EXAMPLE}}";
+</script>
+<script>
+{{APP}}
+</script>
+</body>
+</html>

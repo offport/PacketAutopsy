@@ -1,0 +1,3 @@
+# The built page must be byte-identical on every system, or its fingerprint will not match.
+packettrail.html -text
+packettrail.html.sha256 -text
