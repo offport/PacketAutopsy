@@ -1,3 +1,4 @@
 # The built page must be byte-identical on every system, or its fingerprint will not match.
-packettrail.html -text
-packettrail.html.sha256 -text
+packetautopsy.html -text
+packetautopsy.html.sha256 -text
+data/geo.bin.gz -text

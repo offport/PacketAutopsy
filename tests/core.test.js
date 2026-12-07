@@ -261,15 +261,15 @@ test("files that are not captures, damaged files, empty files", () => {
 test("report and CSV", () => {
   const res = run(M.example().pcap(), "home|net.pcap");
   const md = PT.report(res);
-  assert.ok(md.startsWith("# PacketTrail report: home|net.pcap"));
+  assert.ok(md.startsWith("# PacketAutopsy report: home|net.pcap"));
   assert.ok(md.includes("| File | home\\|net.pcap ("));
   assert.ok(md.includes("- **Serious: 4 passwords were sent in clear text.**"));
-  assert.ok(md.includes("| 198.51.100.150 | video.example.net |"));
+  assert.ok(md.includes("| 198.51.100.150 | video.example.net |  |"));
   const csv = PT.csv(res).split("\r\n");
   assert.strictEqual(csv.length, res.flows.length + 2);
-  assert.strictEqual(csv[0].split(",").length, 13);
+  assert.strictEqual(csv[0].split(",").length, 14);
   const evil = { flows: [{ first: 0, last: 0, proto: "TCP", client: "1.2.3.4", clientPort: 1, server: "5.6.7.8", serverPort: 80, site: '=cmd|"x"', service: "HTTP", packets: 1, sent: 1, received: 1, state: "" }] };
-  assert.ok(PT.csv(evil).includes(',"\'=cmd|""x""",'));
+  assert.ok(PT.csv(evil).includes(',"\'=cmd|""x""",,HTTP'));
   assert.strictEqual(PT.bytes(999), "999 B"); assert.strictEqual(PT.bytes(1500), "1.50 kB"); assert.strictEqual(PT.bytes(7.4e6), "7.40 MB");
   assert.strictEqual(PT.span(0.5), "500 ms"); assert.strictEqual(PT.span(905), "15 min 5 s");
 });
@@ -282,4 +282,36 @@ test("a large capture is read in reasonable time and memory", () => {
   assert.strictEqual(res.flows.length, 3000);
   assert.strictEqual(res.sites.length, 3000);
   assert.ok(Date.now() - t < 5000, "took " + (Date.now() - t) + " ms for " + buf.length + " bytes");
+});
+
+test("countries: the built-in table answers for IPv4 and IPv6, and the result carries them", () => {
+  assert.strictEqual(PT.country("8.8.8.8"), "");                                   // nothing loaded yet
+  const geo = PT.loadGeo(new Uint8Array(require("zlib").gunzipSync(require("fs").readFileSync(require("path").join(__dirname, "..", "data", "geo.bin.gz")))));
+  assert.match(geo.month, /^20\d\d-\d\d$/);
+  assert.ok(geo.s4.length > 300000 && geo.h6.length > 300000);
+  for (let i = 1; i < geo.s4.length; i += 997) assert.ok(geo.s4[i] > geo.s4[i - 1]);
+  // compare with the same answers worked out in Python from the source list when the table was made
+  const known = JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "geo-checks.json"), "utf8"));
+  assert.ok(known.length >= 400);
+  for (const [ip, cc] of known) assert.strictEqual(PT.country(ip), cc, ip);
+  assert.strictEqual(PT.country("0.0.0.0"), ""); assert.strictEqual(PT.country("255.255.255.255"), ""); assert.strictEqual(PT.country("::"), "");
+  assert.strictEqual(PT.country("::ffff:" + known[0][0]), known.find(k => !k[0].includes(":"))[1] === known[0][1] ? known[0][1] : PT.country(known[0][0]));
+  assert.strictEqual(PT.countryName("NL"), "Netherlands"); assert.strictEqual(PT.countryName(""), "");
+
+  const c = new M.Capture(1700000000), v4 = known.filter(k => !k[0].includes(":") && k[1]);
+  c.talk(at(L, 50001), far(v4[0][0], 443), [[">", M.clientHello("one.example")], ["<", Buffer.alloc(5000, 1)]]);
+  c.talk(at(L, 50002), far(v4[1][0], 443), [[">", M.clientHello("two.example")], ["<", Buffer.alloc(900, 1)]]);
+  const res = run(c.pcap());
+  assert.strictEqual(res.outside[0].country, v4[0][1]);
+  assert.match(res.geo, /^DB-IP Lite 20\d\d-\d\d$/);
+  assert.strictEqual(res.countries.reduce((s, x) => s + x.addresses, 0), 2);
+  assert.strictEqual(res.countries[0].code, v4[0][1]);
+  assert.strictEqual(res.flows[0].country, v4[0][1]);
+  assert.ok(PT.report(res).includes("## Countries") && PT.report(res).includes("| " + PT.countryName(v4[0][1]) + " |"));
+  assert.ok(PT.csv(res).split("\r\n")[1].includes("," + PT.countryName(v4[0][1]).replace(/,.*/, "")));
+  // the example's addresses are made up, so its countries are supplied, not looked up
+  const ex = PT.analyse(new Uint8Array(M.example().pcap()), "x", M.examplePlaces);
+  assert.strictEqual(ex.geo, "made up for this example");
+  assert.strictEqual(ex.outside.find(h => h.ip === "198.51.100.150").country, M.examplePlaces["198.51.100.150"]);
+  assert.ok(ex.countries.length >= 5 && ex.countries.every(x => x.code));
 });

@@ -1,25 +1,27 @@
-<img src="docs/logo.svg" width="96" alt="PacketTrail logo">
+<img src="docs/logo.svg" width="96" alt="PacketAutopsy logo">
 
-# PacketTrail
+# PacketAutopsy
 
 See who your computer talked to, in your browser, offline.
 
 ![A saved network recording goes in and is read packet by packet. Out comes who talked to whom, and nothing leaves this computer](docs/overview.svg)
 
-PacketTrail is **one file**: `packettrail.html`. There is nothing to install. Drop a saved network recording (a `.pcap` or `.pcapng` capture file) on the page and it shows every address in it, the names behind them, what kind of traffic it was and anything that stands out. The recording is read on your computer, and the page cannot connect to the internet.
+PacketAutopsy is **one file**: `packetautopsy.html`. There is nothing to install. Drop a saved network recording (a `.pcap` or `.pcapng` capture file) on the page and it shows every address in it, the names behind them, the countries they are in, what kind of traffic it was and anything that stands out. The recording is read on your computer, and the page cannot connect to the internet.
 
-![PacketTrail in dark mode showing the findings for a made-up home network: four passwords sent in clear text and a port scan](docs/result-dark.png)
+![PacketAutopsy in dark mode showing the findings for a made-up home network: four passwords sent in clear text and a port scan](docs/result-dark.png)
 
-![PacketTrail's tables: outside addresses with names, sites by name and looked-up names](docs/tables-dark.png)
+![PacketAutopsy's world map with a dot on each country reached, and the table of countries](docs/map-dark.png)
 
-![PacketTrail in light mode](docs/result-light.png)
+![PacketAutopsy's tables: outside addresses with names, sites by name and looked-up names](docs/tables-dark.png)
 
-All screenshots use the built-in example, a made-up recording. Every address, name and password in it is invented.
+![PacketAutopsy in light mode](docs/result-light.png)
+
+All screenshots use the built-in example, a made-up recording. Every address, name and password in it is invented, and so are the countries shown for those addresses.
 
 ## How to use it
 
-1. Download `packettrail.html` (or download this whole project as a ZIP and unpack it).
-2. Double-click `packettrail.html`. It opens in your browser.
+1. Download `packetautopsy.html` (or download this whole project as a ZIP and unpack it).
+2. Double-click `packetautopsy.html`. It opens in your browser.
 3. Drop a capture file on the page, or press **Choose a file**. **Example: a home network** shows the result for a made-up recording.
 4. Read the findings at the top first, then the tables. Each table has a filter box.
 5. **To keep the result:** **Save report** (Markdown), **Conversations as CSV**, **Everything as JSON**, **Copy report** or **Print**.
@@ -56,7 +58,8 @@ The same steps are on the page under **No recording yet? How to make one**.
 | The recording | Packets, amount of traffic, time span, file format |
 | Activity over time | A bar chart of traffic along the recording, with the busiest moment in red |
 | Kinds of traffic | TCP, UDP and the rest, then each service (HTTPS, DNS, mail, file sharing and so on) with its share |
-| Outside addresses | Every address on the internet, with its name, how much was sent to it and received from it, the services used, and when it was first seen |
+| Where in the world | A map with a dot on each country reached, sized by traffic, and a table of countries |
+| Outside addresses | Every address on the internet, with its name and country, how much was sent to it and received from it, the services used, and when it was first seen |
 | Sites by name | Names that programs sent in clear text when connecting (TLS and HTTP), with the TLS version offered |
 | Names looked up | Every DNS, mDNS and LLMNR question, how often it was asked, and the answer |
 | Logins seen in clear text | Where a password crossed the network unencrypted, and for which user name. The password itself is never shown or saved |
@@ -98,11 +101,12 @@ A finding is a reason to look, not a verdict, and a recording with no findings i
 - Text from the capture is put on the page as text, never as markup.
 - Passwords found in the capture are counted and reported by length only. They are not kept in memory after reading, shown, or written to any saved file.
 - CSV cells that a spreadsheet would run as a formula are neutralised.
-- `packettrail.html.sha256` holds the fingerprint of the released page.
+- Countries come from a table stored inside the page, so no address is sent anywhere to be looked up.
+- `packetautopsy.html.sha256` holds the fingerprint of the released page.
 
 ## Limits
 
-- **No countries and no map.** That needs an address database of several megabytes inside the page; version 0.1 does not include one.
+- **Countries are estimates and go out of date.** The address table inside the page is a monthly snapshot. Content networks answer from many countries and a VPN shows its own. There are no cities, companies or network names.
 - **No recording.** A web page cannot capture traffic.
 - **HTTP/3 (QUIC) site names are not read.** Such connections get a name only if their DNS lookup is in the capture.
 - Encrypted DNS and Encrypted Client Hello hide names from any capture reader.
@@ -113,7 +117,7 @@ A finding is a reason to look, not a verdict, and a recording with no findings i
 
 ## For developers
 
-`packettrail.html` is built from the files in `src/`:
+`packetautopsy.html` is built from the files in `src/`:
 
 ```
 python build.py
@@ -134,4 +138,12 @@ NODE_PATH=<folder with playwright> node tests/browser.js [--shots]
 | `src/app.js` | The page: choosing a file, tables, chart, saving |
 | `src/index.template.html`, `src/style.css` | Layout and theme |
 | `tests/make_sample.js` | Builds made-up captures for the tests and the Example button |
+| `tests/make_geo.py` | Turns DB-IP's monthly country list into `data/geo.bin.gz`, the table built into the page |
+| `data/` | The country table, the land outline and the country centre points, with their sources in `data/SOURCE.md` |
 | `build.py` | Puts everything into one file and writes the script hashes into its Content Security Policy |
+
+## Credits
+
+- Country data: [IP Geolocation by DB-IP](https://db-ip.com), IP to Country Lite, Creative Commons Attribution 4.0.
+- Land outline: made from [Natural Earth](https://www.naturalearthdata.com) 110m land, public domain.
+- Country centre points: [world-countries-centroids](https://github.com/gavinr/world-countries-centroids) by Gavin Rehkemper, MIT licence.

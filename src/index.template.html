@@ -1,13 +1,16 @@
 <!DOCTYPE html>
-<!-- PacketTrail {{VERSION}} — see who your computer talked to, in your browser, offline.
-     This single file is the whole program. It is built from the files in src/ by build.py. -->
+<!-- PacketAutopsy {{VERSION}} — see who your computer talked to, in your browser, offline.
+     This single file is the whole program. It is built from the files in src/ by build.py.
+     Includes the IP to Country Lite database by DB-IP (db-ip.com), Creative Commons Attribution 4.0,
+     a land outline made from Natural Earth (public domain), and country centre points from
+     world-countries-centroids (c) Gavin Rehkemper, MIT licence. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="{{CSP}}">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>Packet Trail</title>
+<title>Packet Autopsy</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' fill='%230a0a0b'/%3E%3Cpath d='M4 12V4h8M28 4h8v8M36 28v8h-8M12 36H4v-8' stroke='%238f8c87' stroke-width='2' fill='none'/%3E%3Cpath d='M14 26L26 14' stroke='%23eceae6' stroke-width='2' stroke-dasharray='2.5 3'/%3E%3Crect x='8' y='24' width='8' height='8' fill='%23eceae6'/%3E%3Crect x='24' y='8' width='8' height='8' fill='%23f01818'/%3E%3C/svg%3E">
 <style>
 {{STYLE}}
@@ -18,7 +21,7 @@
   <div class="top">
     <div class="brand">
       <svg viewBox="0 0 40 40" aria-hidden="true"><path class="lg-ln" d="M4 12V4h8M28 4h8v8M36 28v8h-8M12 36H4v-8"/><path class="lg-dash" d="M14 26L26 14"/><rect class="lg-sq" x="8" y="24" width="8" height="8"/><rect class="lg-red" x="24" y="8" width="8" height="8"/></svg>
-      <span>Packet Trail</span>
+      <span>Packet Autopsy</span>
     </div>
     <button class="mode" id="mode" type="button" aria-label="Switch between dark and light"><span>Dark</span><i></i><span>Light</span></button>
   </div>
@@ -94,6 +97,13 @@ pktmon etl2pcap capture.etl --out capture.pcapng</pre>
         <div class="scroll"><table class="tbl" id="services"></table></div>
       </div>
 
+      <div class="sec" id="world-sec"><h3>Where in the world</h3>
+        <p class="small dim" id="world-note"></p>
+        <div class="map" id="map"></div>
+        <div class="scroll"><table class="tbl" id="countries"></table></div>
+        <p class="small dim">A country is an estimate from the address. Large services answer from many countries, and a VPN or proxy shows its own. Country data: <a href="https://db-ip.com" target="_blank" rel="noopener noreferrer">IP Geolocation by DB-IP</a>, built into this page, so no address is sent anywhere. Following the link opens their website.</p>
+      </div>
+
       <div class="sec" id="outside-sec"><h3 id="outside-head">Outside addresses</h3>
         <p class="small dim">Every address on the internet that appears in the recording, busiest first. “Sent to it” is what went from your side to that address, “received from it” is what came back.</p>
         <div class="tools"><input type="search" id="outside-q" placeholder="filter by address, name or service" aria-label="Filter the outside addresses" spellcheck="false"><span class="cnt" id="outside-n"></span></div>
@@ -154,14 +164,14 @@ pktmon etl2pcap capture.etl --out capture.pcapng</pre>
       <li><b>The recording is not changed.</b> It is read on this computer and nothing is saved unless you press a save button.</li>
       <li><b>Browser extensions can read any page.</b> For a sensitive recording, use a private window with extensions switched off.</li>
     </ul>
-    <footer><span>PacketTrail v{{VERSION}}</span><span>pcap · pcapng · Ethernet · IPv4 · IPv6 · TCP · UDP · DNS · TLS · HTTP</span></footer>
+    <footer><span>PacketAutopsy v{{VERSION}}</span><span>pcap · pcapng · Ethernet · IPv4 · IPv6 · TCP · UDP · DNS · TLS · HTTP</span><span>country data by DB-IP, {{GEOMONTH}}</span></footer>
   </section>
 
   <details class="frame about" id="about">
-    <summary class="tag">About Packet Trail <span class="side">technical details</span><span class="chev"></span></summary>
+    <summary class="tag">About Packet Autopsy <span class="side">technical details</span><span class="chev"></span></summary>
     <div class="about-body">
       <div><h3>What it is</h3>
-        <p>PacketTrail is a capture-file reader that runs entirely inside one web page. Give it a <code>.pcap</code> or <code>.pcapng</code> file and it lists the hosts in it, resolves them to names from the DNS answers and TLS and HTTP headers found in the same capture, groups the traffic into conversations and services, and raises a short list of findings. There is no server, no installer and no account.</p></div>
+        <p>PacketAutopsy is a capture-file reader that runs entirely inside one web page. Give it a <code>.pcap</code> or <code>.pcapng</code> file and it lists the hosts in it, resolves them to names from the DNS answers and TLS and HTTP headers found in the same capture, groups the traffic into conversations and services, and raises a short list of findings. There is no server, no installer and no account.</p></div>
       <div><h3>Why it is useful</h3>
         <ul>
           <li><b>A first answer without learning Wireshark.</b> Who did this machine talk to, by name, how much, and did anything look wrong.</li>
@@ -181,7 +191,7 @@ pktmon etl2pcap capture.etl --out capture.pcapng</pre>
           <li>To record traffic: a web page cannot do that. Use Wireshark, Packet Monitor or tcpdump, then open the file here.</li>
           <li>To inspect single packets, follow a stream or decrypt anything: that is Wireshark's job.</li>
           <li>As an intrusion detection system or as proof that a machine is clean.</li>
-          <li>To find out which country or company an address belongs to: this version has no address database (see Limits).</li>
+          <li>To find out which company an address belongs to, or where exactly it is: the built-in table knows countries only.</li>
           <li>On recordings of networks you have no permission to record.</li>
         </ul></div>
       <div><h3>How it works</h3>
@@ -193,11 +203,12 @@ pktmon etl2pcap capture.etl --out capture.pcapng</pre>
           <li><b>Names.</b> DNS, mDNS and LLMNR answers map addresses to the names that were asked for. The first 4 kB of each direction of a TCP connection are put back in order, and from them come the server name in a TLS ClientHello (SNI), the offered TLS version and ALPN, the HTTP request line with Host and User-Agent, the HTTP status and SSH banners. DHCP requests give local device names; ARP gives hardware addresses.</li>
           <li><b>Logins.</b> HTTP Basic authorisation, password fields in web forms and in links, FTP and POP3 <code>USER</code>/<code>PASS</code>, IMAP <code>LOGIN</code> and SMTP <code>AUTH PLAIN</code>/<code>LOGIN</code>. Only the user name and the length of the password are kept.</li>
           <li><b>Findings.</b> Clear-text logins; port scans and sweeps (20 or more refused or unanswered attempts from one address); clear-text login services in use; file sharing, Remote Desktop, Telnet or VNC crossing between a local and a public address; one IP address claimed by two hardware addresses; many very long or non-existent DNS names; plain HTTP sites; outdated TLS; unusual ports; large one-way uploads; outside addresses without a name.</li>
+          <li><b>Countries.</b> Each outside address is looked up in a table of about 710,000 address ranges (IPv4 and IPv6) from DB-IP's free IP to Country Lite database, {{GEOMONTH}}, which is stored compressed inside the page. The lookup is a binary search in memory. The map is a land outline with one dot per country at its centre, sized by the amount of traffic.</li>
           <li><b>Safety of the reader.</b> Every offset and length from the file is bounds-checked, and a damaged file stops the reading with what was read so far. Text from the capture is put on the page as text, never as markup. CSV cells that a spreadsheet would run as a formula are neutralised.</li>
         </ul></div>
       <div><h3>Limits</h3>
         <ul>
-          <li><b>No countries and no map.</b> Telling where an address is needs an address database of several megabytes built into the page. Version 0.1 does not include one.</li>
+          <li><b>Countries are estimates and go out of date.</b> The table is a snapshot from {{GEOMONTH}}. Address ranges change hands, content networks answer from the nearest of many countries, and a VPN shows the VPN's country. There are no cities, companies or network names.</li>
           <li><b>HTTP/3 (QUIC) names are not read.</b> The name is encrypted in the first packet with a key that can be derived, which this version does not do. Such connections show up as “QUIC (HTTP/3)” and get a name only if their DNS lookup is in the capture.</li>
           <li>Encrypted DNS (DoH, DoT) and Encrypted Client Hello hide names from any capture reader, this one included.</li>
           <li>Only the first 4 kB of a connection are examined, so a login later in a long session is missed. Telnet logins are not extracted: only the use of Telnet is reported.</li>
@@ -215,6 +226,12 @@ pktmon etl2pcap capture.etl --out capture.pcapng</pre>
 </script>
 <script>
 var PT_EXAMPLE = "{{EXAMPLE}}";
+var PT_PLACES = {{PLACES}};
+var PT_POINTS = {{POINTS}};
+var PT_LAND = "{{LAND}}";
+</script>
+<script>
+var PT_GEO = "{{GEO}}";
 </script>
 <script>
 {{APP}}

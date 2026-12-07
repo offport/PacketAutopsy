@@ -1,4 +1,4 @@
-/* PacketTrail — Neon Mono theme, the same sheet as FileDNA and CipherBox with additions at the end (shared with the Architect of Chaos blog).
+/* PacketAutopsy — Neon Mono theme, the same sheet as FileDNA and CipherBox with additions at the end (shared with the Architect of Chaos blog).
    One narrow column, corner-bracket frames, white glowing squares mark things,
    red neon marks movement and emphasis. Dark by default, light by switch. */
 :root{
@@ -176,9 +176,9 @@ pre.hex,.strs{margin:0;border:1px solid var(--line);padding:10px 12px;font:400 1
 .two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 @media (max-width:640px){.two{grid-template-columns:1fr}}
 .drop .nm{font-size:13.5px;color:var(--dim);overflow-wrap:anywhere}
-@media print{.top .mode,.tabs,.drop,.btn,#about,.fig,#save-row,#howto,.tools{display:none!important}body{background:#fff;color:#000}.frame{background:none;padding:10px 0}.scroll,pre.hex,.strs{max-height:none;overflow:visible}:root{--ink:#000;--dim:#333;--bg:#fff;--panel:#fff;--line:#999}}
+@media print{.top .mode,.tabs,.drop,.btn,#about,.fig,#save-row,#howto,.tools{display:none!important}.map .land{fill:#ccc}body{background:#fff;color:#000}.frame{background:none;padding:10px 0}.scroll,pre.hex,.strs{max-height:none;overflow:visible}:root{--ink:#000;--dim:#333;--bg:#fff;--panel:#fff;--line:#999}}
 
-/* ── PacketTrail additions ─────────────────────────────────────── */
+/* ── PacketAutopsy additions ─────────────────────────────────────── */
 .lg-dash{stroke:var(--ink);stroke-width:2;fill:none;stroke-dasharray:2.5 3}
 .facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
 .fact{border:1px solid var(--line);padding:10px 12px;display:flex;flex-direction:column;gap:2px;min-width:0}
@@ -201,6 +201,11 @@ pre.hex,.strs{margin:0;border:1px solid var(--line);padding:10px 12px;font:400 1
 .scroll.tall{max-height:440px}
 .chart svg{height:130px}
 .chart rect{fill:var(--ink)} .chart rect.peak{fill:var(--red)}
+.map{border:1px solid var(--line);background:var(--bg);line-height:0}
+.map svg{width:100%;height:auto}
+.map .land{fill:var(--line)}
+.map circle{fill:var(--red);fill-opacity:.55;stroke:var(--red);stroke-width:1.2}
+.map text{fill:var(--ink);font:500 13px var(--mono);letter-spacing:.06em;paint-order:stroke;stroke:var(--bg);stroke-width:3px}
 .axis{display:flex;justify-content:space-between;font-size:12.5px;color:var(--dim);font-variant-numeric:tabular-nums;gap:10px;flex-wrap:wrap}
 details.how{border:1px solid var(--line);padding:10px 14px}
 details.how>summary{cursor:pointer;font-size:13px;letter-spacing:.09em;text-transform:uppercase}

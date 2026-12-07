@@ -1,10 +1,16 @@
-/* PacketTrail page: reads the chosen file through PT.Reader and draws the result.
+/* PacketAutopsy page: reads the chosen file through PT.Reader and draws the result.
    Everything that comes from the capture goes on the page as text (textContent), never as markup. */
 (function () {
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
   var root = document.documentElement;
   var RES = null, NAME = "", busy = false, stop = false;
+
+  function unbase64(text) { var bin = atob(text), bytes = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); return bytes; }
+  /* The country table is stored compressed; unpack it once, in the background. Without it everything else still works. */
+  var geoReady = (typeof DecompressionStream === "function" && typeof Response === "function"
+    ? new Response(new Blob([unbase64(PT_GEO)]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer().then(function (buf) { PT.loadGeo(new Uint8Array(buf)); })
+    : Promise.reject()).catch(function () {});
 
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function show(e, on) { e.hidden = !on; }
@@ -14,11 +20,11 @@
   function clock(ts) { return ts ? new Date(ts * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : ""; }
 
   /* ---------- dark / light ---------- */
-  try { if (localStorage.getItem("packettrail-mode") === "light") root.setAttribute("data-mode", "light"); } catch (e) {}
+  try { if (localStorage.getItem("packetautopsy-mode") === "light") root.setAttribute("data-mode", "light"); } catch (e) {}
   $("mode").addEventListener("click", function () {
     var light = root.getAttribute("data-mode") !== "light";
     if (light) root.setAttribute("data-mode", "light"); else root.removeAttribute("data-mode");
-    try { localStorage.setItem("packettrail-mode", light ? "light" : "dark"); } catch (e) {}
+    try { localStorage.setItem("packetautopsy-mode", light ? "light" : "dark"); } catch (e) {}
   });
 
   /* ---------- choosing a file ---------- */
@@ -33,12 +39,11 @@
   window.addEventListener("drop", function (e) { e.preventDefault(); });
   $("cancel").addEventListener("click", function () { stop = true; });
   $("example").addEventListener("click", function () {
-    var bin = atob(PT_EXAMPLE), bytes = new Uint8Array(bin.length);
-    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    open(new File([bytes], "example-home-network.pcapng.gz"));
+    open(new File([unbase64(PT_EXAMPLE)], "example-home-network.pcapng.gz"), PT_PLACES);
   });
 
-  function open(file) {
+  // pretend: made-up countries for the made-up addresses of the built-in example
+  function open(file, pretend) {
     if (busy) return;
     var shown = file.name.replace(/\.gz$/i, "");
     if (/\.etl$/i.test(file.name)) { note("This is a Packet Monitor log (.etl), which has to be converted first. In an administrator terminal run:  pktmon etl2pcap \"" + file.name + "\" --out capture.pcapng  and open capture.pcapng here.", "warn"); return; }
@@ -46,7 +51,7 @@
     show($("result"), false); note("");
     show($("progress"), true); $("fill").style.width = "0"; $("status").textContent = "Reading " + shown + " …";
     var fn = $("file-name"); fn.textContent = shown; show(fn, true);
-    read(file).then(function (res) {
+    read(file, pretend).then(function (res) {
       busy = false; show($("progress"), false);
       if (!res) { note("Stopped. Nothing was kept.", ""); return; }
       RES = res;
@@ -58,7 +63,7 @@
     });
   }
 
-  function read(file) {
+  function read(file, pretend) {
     var reader = new PT.Reader(), taken = 0, last = 0, t0 = Date.now();
     return file.slice(0, 2).arrayBuffer().then(function (h) {
       var head = new Uint8Array(h), stream = file.stream();
@@ -91,10 +96,12 @@
       return step();
     }).then(function (r) {
       if (!r) return null;
-      if (!r.format) throw new Error(file.size < 4 ? "This file is empty." : "This is not a capture file. PacketTrail reads .pcap and .pcapng files, as saved by Wireshark, tcpdump and similar programs.");
-      var res = r.result(NAME, file.size);
-      res.readMs = Date.now() - t0;
-      return res;
+      if (!r.format) throw new Error(file.size < 4 ? "This file is empty." : "This is not a capture file. PacketAutopsy reads .pcap and .pcapng files, as saved by Wireshark, tcpdump and similar programs.");
+      return geoReady.then(function () {
+        var res = r.result(NAME, file.size, pretend);
+        res.readMs = Date.now() - t0;
+        return res;
+      });
     }, function (err) {
       if (err && /decod|compress|gzip|inflate/i.test(String(err.message || err)) && !reader.format) throw new Error("This compressed file is damaged and could not be unpacked.");
       if (reader.format && reader.a.totals.packets) { reader.error = reader.error || "The file could not be read to the end."; return reader.result(NAME, file.size); }
@@ -182,13 +189,13 @@
     $("outside-head").textContent = "Outside addresses (" + num(res.outside.length) + ")";
     var otop = res.outside.length ? (res.outside[0].sent + res.outside[0].received) || 1 : 1;
     table("outside", [
-      { h: "Address", cls: "addr", cell: function (h, td) { two(td, h.names.length ? h.names[0] : h.ip, h.names.length ? h.ip + (h.names.length > 1 ? " · also " + h.names.slice(1).join(", ") : "") : "no name in this recording"); } },
+      { h: "Address", cls: "addr", cell: function (h, td) { two(td, h.names.length ? h.names[0] : h.ip, (h.names.length ? h.ip + (h.names.length > 1 ? " · also " + h.names.slice(1).join(", ") : "") : "no name in this recording") + (h.country ? " · " + PT.countryName(h.country) : "")); } },
       { h: "", cell: function (h, td) { meter(td, (h.sent + h.received) / otop, h === res.outside[0]); } },
       { h: "Sent to it", num: 1, cell: function (h) { return PT.bytes(h.sent); } },
       { h: "Received from it", num: 1, cell: function (h) { return PT.bytes(h.received); } },
       { h: "Services", cell: function (h) { return h.services.join(", "); } },
       { h: "First seen", cls: "nw", cell: function (h) { return clock(h.first); } }
-    ], res.outside, { filter: "outside-q", count: "outside-n", text: function (h) { return h.ip + " " + h.names.join(" ") + " " + h.services.join(" "); }, empty: "No address on the internet appears in this recording." });
+    ], res.outside, { filter: "outside-q", count: "outside-n", text: function (h) { return h.ip + " " + h.names.join(" ") + " " + h.services.join(" ") + " " + PT.countryName(h.country); }, empty: "No address on the internet appears in this recording." });
 
     show($("sites-sec"), res.sites.length > 0);
     $("sites-head").textContent = "Sites by name (" + num(res.sites.length) + ")";
@@ -241,15 +248,63 @@
     $("flows-head").textContent = "Conversations (" + num(res.flows.length) + ")";
     table("flows", [
       { h: "From", cell: function (f, td) { two(td, f.client, f.clientPort ? "port " + f.clientPort : ""); } },
-      { h: "To", cls: "addr", cell: function (f, td) { two(td, f.site || f.server, (f.site ? f.server + " · " : "") + (f.serverPort ? "port " + f.serverPort : "")); } },
+      { h: "To", cls: "addr", cell: function (f, td) { two(td, f.site || f.server, (f.site ? f.server + " · " : "") + (f.serverPort ? "port " + f.serverPort : "") + (f.country ? " · " + PT.countryName(f.country) : "")); } },
       { h: "Service", cell: function (f, td) { two(td, f.service, f.tls || f.ssh || ""); } },
       { h: "Sent", num: 1, cell: function (f) { return PT.bytes(f.sent); } },
       { h: "Received", num: 1, cell: function (f) { return PT.bytes(f.received); } },
       { h: "Result", cls: "nw", cell: function (f, td) { two(td, f.state, clock(f.first)); } }
     ], res.flows, { filter: "flows-q", count: "flows-n", limit: 200,
-      text: function (f) { return f.client + " " + f.server + " " + f.site + " " + f.service + " " + f.proto + " " + f.serverPort + " " + f.clientPort + " " + f.state; } });
+      text: function (f) { return f.client + " " + f.server + " " + f.site + " " + f.service + " " + f.proto + " " + f.serverPort + " " + f.clientPort + " " + f.state + " " + PT.countryName(f.country); } });
 
+    world(res);
     show($("result"), true);
+  }
+
+  /* the map: a land outline with one dot per country, sized by its share of the traffic */
+  function world(res) {
+    var known = res.countries.filter(function (c) { return c.code; });
+    show($("world-sec"), res.countries.length > 0);
+    if (!res.countries.length) return;
+    $("world-note").textContent = /^made up/.test(res.geo)
+      ? "The addresses in the example are invented and belong to no country, so the countries shown for them are invented too. With your own recording they come from the table built into this page."
+      : known.length + (known.length === 1 ? " country" : " countries") + " among the outside addresses, by amount of traffic.";
+    var ns = "http://www.w3.org/2000/svg", box = $("map"), svg = document.createElementNS(ns, "svg");
+    box.textContent = "";
+    svg.setAttribute("viewBox", "0 30 1000 410"); svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", "World map with a dot on each country the recording reached: " + known.slice(0, 12).map(function (c) { return c.name; }).join(", "));
+    var land = document.createElementNS(ns, "path"); land.setAttribute("class", "land"); land.setAttribute("d", PT_LAND); svg.appendChild(land);
+    var top = known.length ? (known[0].sent + known[0].received) || 1 : 1;
+    var named = [];
+    known.slice().reverse().forEach(function (c, i, arr) {
+      var pt = PT_POINTS[c.code]; if (!pt) return;
+      var x = (pt[0] + 180) / 360 * 1000, y = (90 - pt[1]) / 180 * 500, r = 5 + 17 * Math.sqrt((c.sent + c.received) / top);
+      var dot = document.createElementNS(ns, "circle"), tip = document.createElementNS(ns, "title");
+      dot.setAttribute("cx", x.toFixed(1)); dot.setAttribute("cy", y.toFixed(1)); dot.setAttribute("r", r.toFixed(1));
+      tip.textContent = c.name + ": " + c.addresses + (c.addresses === 1 ? " address, " : " addresses, ") + PT.bytes(c.sent + c.received);
+      dot.appendChild(tip); svg.appendChild(dot);
+      named.push([x, y, r, c.code]);
+    });
+    // name the busiest countries, skipping a label that would sit on top of one already placed
+    var placed = [];
+    named.reverse().slice(0, 12).forEach(function (n) {
+      var x = n[0], y = n[1], r = n[2];
+      if (placed.some(function (q) { return Math.abs(q[0] - x) < 46 && Math.abs(q[1] - y) < 16; })) return;
+      placed.push(n);
+      {
+        var t = document.createElementNS(ns, "text"), left = x > 880;
+        t.setAttribute("x", (left ? x - r - 5 : x + r + 5).toFixed(1)); t.setAttribute("y", (y + 4.5).toFixed(1));
+        if (left) t.setAttribute("text-anchor", "end");
+        t.textContent = n[3]; svg.appendChild(t);
+      }
+    });
+    box.appendChild(svg);
+    table("countries", [
+      { h: "Country", cell: function (c) { return c.name + (c.code ? " (" + c.code + ")" : ""); } },
+      { h: "", cell: function (c, td) { meter(td, (c.sent + c.received) / ((res.countries[0].sent + res.countries[0].received) || 1), c === res.countries[0]); } },
+      { h: "Addresses", num: 1, cell: function (c) { return num(c.addresses); } },
+      { h: "Sent to it", num: 1, cell: function (c) { return PT.bytes(c.sent); } },
+      { h: "Received from it", num: 1, cell: function (c) { return PT.bytes(c.received); } }
+    ], res.countries, { limit: 300 });
   }
 
   function chart(res) {
@@ -284,9 +339,9 @@
   }
   function base() { return (NAME || "capture").replace(/\.(pcapng|pcap|cap)$/i, "").replace(/[^\w.-]+/g, "_").slice(0, 80) || "capture"; }
   function flash(btn, text) { var old = btn.textContent; btn.textContent = text; setTimeout(function () { btn.textContent = old; }, 1400); }
-  $("save-md").addEventListener("click", function () { if (RES) save(PT.report(RES), base() + "-packettrail.md", "text/markdown"); });
+  $("save-md").addEventListener("click", function () { if (RES) save(PT.report(RES), base() + "-packetautopsy.md", "text/markdown"); });
   $("save-csv").addEventListener("click", function () { if (RES) save("﻿" + PT.csv(RES), base() + "-conversations.csv", "text/csv"); });
-  $("save-json").addEventListener("click", function () { if (RES) save(JSON.stringify(RES, null, 1), base() + "-packettrail.json", "application/json"); });
+  $("save-json").addEventListener("click", function () { if (RES) save(JSON.stringify(RES, null, 1), base() + "-packetautopsy.json", "application/json"); });
   $("copy-md").addEventListener("click", function () {
     if (!RES) return;
     var btn = this, text = PT.report(RES);

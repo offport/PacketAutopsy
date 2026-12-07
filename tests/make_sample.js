@@ -193,7 +193,12 @@ function example() {
   return c;
 }
 
-module.exports = { Capture, example, eth, ipv4, ipv6, tcp, udp, dnsQuery, dnsAnswer, clientHello, dhcp, arp, ip4, macB, u16, u32 };
+// The example's outside addresses are from the documentation ranges, which belong to no country.
+// So that the example can show the map, each gets a made-up country; the page says so.
+const examplePlaces = { "203.0.113.10": "US", "203.0.113.11": "US", "198.51.100.25": "DE", "198.51.100.80": "KR", "192.0.2.77": "IE", "192.0.2.50": "US",
+  "192.0.2.90": "BR", "198.51.100.21": "DE", "203.0.113.200": "SG", "203.0.113.30": "GB", "198.51.100.150": "NL" };
+
+module.exports = { Capture, example, examplePlaces, eth, ipv4, ipv6, tcp, udp, dnsQuery, dnsAnswer, clientHello, dhcp, arp, ip4, macB, u16, u32 };
 
 if (require.main === module) {
   const dir = path.join(__dirname, "samples");

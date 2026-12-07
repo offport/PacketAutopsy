@@ -8,7 +8,7 @@ const fs = require("fs");
 const assert = require("assert");
 const M = require("./make_sample.js");
 
-const page_url = "file:///" + path.join(__dirname, "..", "packettrail.html").replace(/\\/g, "/");
+const page_url = "file:///" + path.join(__dirname, "..", "packetautopsy.html").replace(/\\/g, "/");
 const shots = process.argv.includes("--shots");
 const docs = path.join(__dirname, "..", "docs");
 const tmp = fs.mkdtempSync(path.join(require("os").tmpdir(), "pt-"));
@@ -29,7 +29,7 @@ const tmp = fs.mkdtempSync(path.join(require("os").tmpdir(), "pt-"));
 
   // 1. start screen
   let p = await fresh();
-  assert.strictEqual(await p.title(), "Packet Trail");
+  assert.strictEqual(await p.title(), "Packet Autopsy");
   assert.ok(await p.locator("#result").isHidden() && await p.locator("#fatal").isHidden());
   assert.ok(await p.locator("#howto pre").first().isHidden());
   if (shots) await p.screenshot({ path: path.join(docs, "start-dark.png"), fullPage: true });
@@ -54,6 +54,13 @@ const tmp = fs.mkdtempSync(path.join(require("os").tmpdir(), "pt-"));
   assert.match(await text(p, "#local"), /ANNAS-LAPTOP[\s\S]*02:00:00:00:00:23/);
   assert.match(await text(p, "#logins"), /web form[\s\S]*oldforum\.example[\s\S]*anna[\s\S]*14 characters, not shown/);
   assert.ok(await p.locator("#chart rect").count() >= 5);
+  // countries and the map (made up for the example, and the page says so)
+  assert.match(await text(p, "#world-note"), /invented too/);
+  assert.strictEqual(await p.locator("#map circle").count(), 8);
+  assert.match(await text(p, "#countries tbody tr:first-child"), /^Netherlands \(NL\)/);
+  assert.match(await text(p, "#outside tbody tr:first-child"), /Netherlands/);
+  assert.match(await p.locator("#map circle title").first().textContent(), /: 1 address, /);
+  assert.strictEqual(await p.locator("#world-sec a").getAttribute("href"), "https://db-ip.com");
   assert.strictEqual(await p.locator("#chart rect.peak").count(), 1);
   // filters
   await p.fill("#outside-q", "ssh");
@@ -70,15 +77,17 @@ const tmp = fs.mkdtempSync(path.join(require("os").tmpdir(), "pt-"));
   await p.fill("#dns-q", "");
   if (shots) {
     await p.screenshot({ path: path.join(docs, "result-dark.png"), clip: { x: 0, y: 0, width: 1100, height: 1500 }, fullPage: true });
-    const y = await p.evaluate(() => document.getElementById("outside-sec").getBoundingClientRect().top + scrollY - 20);
-    await p.screenshot({ path: path.join(docs, "tables-dark.png"), clip: { x: 0, y, width: 1100, height: 1500 }, fullPage: true });
+    const y = await p.evaluate(() => document.getElementById("world-sec").getBoundingClientRect().top + scrollY - 20);
+    await p.screenshot({ path: path.join(docs, "map-dark.png"), clip: { x: 0, y, width: 1100, height: 1200 }, fullPage: true });
+    const y2 = await p.evaluate(() => document.getElementById("outside-sec").getBoundingClientRect().top + scrollY - 20);
+    await p.screenshot({ path: path.join(docs, "tables-dark.png"), clip: { x: 0, y: y2, width: 1100, height: 1300 }, fullPage: true });
   }
 
   // 3. saving
   const grab = async sel => { const [d] = await Promise.all([p.waitForEvent("download"), p.click(sel)]); const f = path.join(tmp, d.suggestedFilename()); await d.saveAs(f); return [d.suggestedFilename(), fs.readFileSync(f, "utf8")]; };
   let [name, body] = await grab("#save-md");
-  assert.strictEqual(name, "example-home-network-packettrail.md");
-  assert.ok(body.startsWith("# PacketTrail report: example-home-network.pcapng") && body.includes("| 198.51.100.150 | video.example.net |"));
+  assert.strictEqual(name, "example-home-network-packetautopsy.md");
+  assert.ok(body.startsWith("# PacketAutopsy report: example-home-network.pcapng") && body.includes("| 198.51.100.150 | video.example.net |"));
   [name, body] = await grab("#save-csv");
   assert.strictEqual(name, "example-home-network-conversations.csv");
   assert.ok(body.charCodeAt(0) === 0xfeff && body.split("\r\n").length > 60);
@@ -112,6 +121,17 @@ const tmp = fs.mkdtempSync(path.join(require("os").tmpdir(), "pt-"));
   assert.match(await text(p, "#sites"), /<img src=x onerror=alert\(1\)>\.example/);      // shown as text, not run
   assert.strictEqual(await p.locator("#result img").count(), 0);
   assert.ok(await p.locator("#logins-sec").isHidden() && await p.locator("#dns-sec").isHidden());
+  // a real address is looked up in the table built into the page
+  const known = JSON.parse(fs.readFileSync(path.join(__dirname, "geo-checks.json"), "utf8")).filter(k => !k[0].includes(":") && k[1]);
+  const g = new M.Capture(1700000000);
+  g.talk({ mac: "02:00:00:00:00:23", ip: "192.168.1.23", port: 50001 }, { mac: "02:00:00:00:00:01", ip: known[0][0], port: 443 }, [[">", M.clientHello("real.example")], ["<", Buffer.alloc(500, 1)]]);
+  fs.writeFileSync(path.join(tmp, "real.pcap"), g.pcap());
+  await choose("real.pcap");
+  const cname = await p.evaluate(c => PT.countryName(c), known[0][1]);
+  assert.ok((await text(p, "#countries tbody tr:first-child")).startsWith(cname + " (" + known[0][1] + ")"));
+  assert.match(await text(p, "#world-note"), /^1 country among/);
+  assert.strictEqual(await p.locator("#map circle").count(), 1);
+  assert.ok((await p.evaluate(() => PT.geoMonth())).length === 7);
   await choose("small.pcap.gz");
   assert.match((await text(p, "#file-name")).toLowerCase(), /^small\.pcap$/);
   assert.match(await text(p, "#facts"), /\b7\s*packets/i);

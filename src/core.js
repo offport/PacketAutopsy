@@ -1,4 +1,4 @@
-/* PacketTrail core: reads a capture file piece by piece and builds the picture of who talked to whom.
+/* PacketAutopsy core: reads a capture file piece by piece and builds the picture of who talked to whom.
    No DOM in here, so the same file runs in the page and in the tests (node). */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
@@ -95,6 +95,65 @@
   var INSIDE_ONLY = { 23: "Telnet", 135: "Windows RPC", 139: "NetBIOS", 445: "SMB file sharing", 3389: "Remote Desktop", 5900: "VNC" };
   var NOTABLE = { 6667: "IRC chat", 9001: "Tor", 9050: "Tor", 9150: "Tor", 4444: "a port many remote-control tools use by default", 1337: "a port often chosen by hobby and attack tools", 31337: "a port often chosen by hobby and attack tools", 5555: "Android debugging" };
   var LINKS = { 0: "loopback", 1: "Ethernet", 12: "raw IP", 101: "raw IP", 105: "Wi-Fi (802.11)", 108: "loopback", 113: "Linux cooked", 119: "Wi-Fi (802.11)", 127: "Wi-Fi with radio header", 163: "Wi-Fi with radio header", 228: "raw IPv4", 229: "raw IPv6", 276: "Linux cooked v2" };
+
+  /* ---------- countries: a table of address ranges built into the page (DB-IP Lite) ---------- */
+  var GEO = null;
+  PT.loadGeo = function (b) {
+    if (b.length < 17 || b[0] !== 0x50 || b[1] !== 0x41 || b[2] !== 0x47 || b[3] !== 0x31) throw new Error("not a country table");
+    var month = latin(b, 4, 7), nc = b[11] | (b[12] << 8), p = 13, codes = [], i;
+    for (i = 0; i < nc; i++) { codes.push(latin(b, p, 2)); p += 2; }
+    var n4 = r32(b, p, true); p += 4;
+    var s4 = new Uint32Array(n4), c4 = new Uint8Array(n4), cur = 0;
+    for (i = 0; i < n4; i++) {
+      var d = 0, mul = 1, x;
+      do { x = b[p++]; d += (x & 127) * mul; mul *= 128; } while (x & 128);
+      cur += d; s4[i] = cur; c4[i] = b[p++];
+    }
+    var n6 = r32(b, p, true); p += 4;
+    var h6 = new Uint32Array(n6), l6 = new Uint32Array(n6), c6 = new Uint8Array(n6), hi = 0, lo = 0;
+    for (i = 0; i < n6; i++) {
+      // the distance can be up to 64 bits wide: keep it as two halves of at most 53 bits each
+      var dl = 0, dh = 0, sh = 0, y;
+      do { y = b[p++]; var v7 = y & 127; if (sh < 28) dl += v7 * Math.pow(2, sh); else if (sh === 28) { dl += (v7 & 15) * 268435456; dh += v7 >> 4; } else dh += v7 * Math.pow(2, sh - 32); sh += 7; } while (y & 128);
+      lo += dl; hi += dh + Math.floor(lo / 4294967296); lo = lo % 4294967296;
+      h6[i] = hi; l6[i] = lo; c6[i] = b[p++];
+    }
+    if (p !== b.length) throw new Error("the country table is damaged");
+    GEO = { month: month, codes: codes, s4: s4, c4: c4, h6: h6, l6: l6, c6: c6 };
+    return GEO;
+  };
+  PT.geoMonth = function () { return GEO ? GEO.month : ""; };
+  // two-letter country code for an address written as text, or "" when it is not in the table
+  PT.country = function (ip) {
+    if (!GEO) return "";
+    var lo, hi, mid, code;
+    if (ip.indexOf(":") < 0) {
+      var q = ip.split("."), n = ((+q[0] << 24) | (+q[1] << 16) | (+q[2] << 8) | +q[3]) >>> 0;
+      lo = 0; hi = GEO.s4.length - 1;
+      while (lo < hi) { mid = (lo + hi + 1) >> 1; if (GEO.s4[mid] <= n) lo = mid; else hi = mid - 1; }
+      code = GEO.codes[GEO.c4[lo]];
+    } else {
+      var m = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip);
+      if (m) return PT.country(m[1]);
+      var parts = ip.split("::"), head = parts[0] ? parts[0].split(":") : [], tail = parts.length > 1 && parts[1] ? parts[1].split(":") : [];
+      var g = head.slice();
+      if (parts.length > 1) for (var z = 8 - head.length - tail.length; z > 0; z--) g.push("0");
+      g = g.concat(tail);
+      var a = ((parseInt(g[0] || "0", 16) << 16) | parseInt(g[1] || "0", 16)) >>> 0, b2 = ((parseInt(g[2] || "0", 16) << 16) | parseInt(g[3] || "0", 16)) >>> 0;
+      lo = 0; hi = GEO.h6.length - 1;
+      while (lo < hi) { mid = (lo + hi + 1) >> 1; if (GEO.h6[mid] < a || (GEO.h6[mid] === a && GEO.l6[mid] <= b2)) lo = mid; else hi = mid - 1; }
+      code = GEO.codes[GEO.c6[lo]];
+    }
+    return code === "ZZ" ? "" : code;
+  };
+  var regionNames = null;
+  PT.countryName = function (code) {
+    if (!code) return "";
+    try {
+      if (!regionNames) regionNames = new Intl.DisplayNames(["en"], { type: "region" });
+      return regionNames.of(code) || code;
+    } catch (e) { return code; }
+  };
 
   /* ---------- the analysis: fed one packet at a time ---------- */
   function Analysis() {
@@ -533,7 +592,7 @@
       else {
         this.error = (b[0] === 0x1f && b[1] === 0x8b) ? "This is a compressed file. Unpack it first, then choose the capture inside."
           : starts(b, len, "PK") ? "This is a ZIP file. Unpack it first, then choose the capture inside."
-          : "This is not a capture file. PacketTrail reads .pcap and .pcapng files, as saved by Wireshark, tcpdump and similar programs.";
+          : "This is not a capture file. PacketAutopsy reads .pcap and .pcapng files, as saved by Wireshark, tcpdump and similar programs.";
         return;
       }
     }
@@ -614,8 +673,10 @@
     if (f.ssh && !name) return "SSH";
     return name || "";
   }
-  R.result = function (fileName, fileSize) {
-    var a = this.a, T = a.totals, self = this;
+  // pretend: for the built-in example only, a made-up country for each of its made-up addresses
+  R.result = function (fileName, fileSize, pretend) {
+    var a = this.a, T = a.totals;
+    function where(ip) { return pretend ? (pretend[ip] || "") : PT.country(ip); }
     a.flows.forEach(function (f) {
       for (var d = 0; d < 2; d++) { var s = f.st[d]; if (s && s !== DONE) a.sniff(f, d, s, true); f.st[d] = null; }
     });
@@ -692,7 +753,7 @@
     var outside = [], local = [];
     hosts.forEach(function (h) {
       var nm = namesFor(h.ip);
-      var row = { ip: h.ip, kind: h.kind, names: nm.names, nameSource: nm.source, packets: h.packets, sent: h.to, received: h.from, flows: h.flows,
+      var row = { ip: h.ip, kind: h.kind, country: h.kind === "public" ? where(h.ip) : "", names: nm.names, nameSource: nm.source, packets: h.packets, sent: h.to, received: h.from, flows: h.flows,
                   services: Object.keys(h.services), first: h.first, last: h.last, peers: h.peers.size };
       if (h.kind === "public") outside.push(row);
       else {
@@ -706,6 +767,15 @@
       if (d.host && d.ip) local.forEach(function (r) { if (r.ip === d.ip && !r.device) { r.device = d.host; if (!r.mac) r.mac = hw; } });
     });
     outside.sort(function (x, y) { return (y.sent + y.received) - (x.sent + x.received); });
+    var cmap = {}, countries = [];
+    outside.forEach(function (h) {
+      var c = cmap[h.country];
+      if (!c) { c = cmap[h.country] = { code: h.country, name: h.country ? PT.countryName(h.country) : "Not known", addresses: 0, sent: 0, received: 0 }; countries.push(c); }
+      c.addresses++; c.sent += h.sent; c.received += h.received;
+    });
+    countries.sort(function (x, y) { return (y.sent + y.received) - (x.sent + x.received); });
+    var ofIp = {}; outside.forEach(function (h) { ofIp[h.ip] = h.country; });
+    flows.forEach(function (f) { f.country = f.serverKind === "public" ? (ofIp[f.server] || "") : f.clientKind === "public" ? (ofIp[f.client] || "") : ""; });
     local.sort(function (x, y) { return (y.sent + y.received) - (x.sent + x.received); });
 
     var dns = [];
@@ -731,7 +801,7 @@
     }
     var links = Object.keys(a.links).map(function (k) { return LINKS[k] || ("link type " + k); }).filter(function (x, i2, arr) { return arr.indexOf(x) === i2; });
     var res = {
-      tool: "PacketTrail " + PT.VERSION,
+      tool: "PacketAutopsy " + PT.VERSION,
       file: { name: fileName || "", size: fileSize || this.read, format: this.format === "pcapng" ? "pcapng" : this.format === "pcap" ? "pcap" : "", links: links, snap: this.snap },
       totals: { packets: T.packets, bytes: T.bytes, first: T.first, last: T.first === null ? null : T.last, seconds: T.first === null ? 0 : Math.max(0, T.last - T.first), truncated: T.truncated },
       unread: Object.keys(a.unread).map(function (k) { return { why: k, packets: a.unread[k] }; }),
@@ -739,6 +809,7 @@
       stopped: this.error || "",
       transports: transports, services: svcList,
       timeline: { start: tl.t0, step: tl.w * group, bars: bars },
+      geo: pretend ? "made up for this example" : GEO ? "DB-IP Lite " + GEO.month : "", countries: (pretend || GEO) ? countries : [],
       outside: outside, local: local, sites: siteList, dns: dns, requests: httpReqs, logins: creds, flows: flows, flags: []
     };
     res.flags = flagsFor(res, a);
@@ -853,7 +924,7 @@
   }
   PT.report = function (res) {
     var v = PT.verdict(res), o = [];
-    o.push("# PacketTrail report" + (res.file.name ? ": " + res.file.name : ""), "");
+    o.push("# PacketAutopsy report" + (res.file.name ? ": " + res.file.name : ""), "");
     o.push("**" + v.head + ".** " + v.text, "");
     o.push(mdTable(["", ""], [
       ["File", (res.file.name || "") + " (" + PT.bytes(res.file.size) + ", " + res.file.format + ", " + res.file.links.join(" + ") + ")"],
@@ -868,8 +939,10 @@
       f.items.forEach(function (it) { o.push("  - " + it); });
     });
     o.push("", "## Kinds of traffic", "", mdTable(["Service", "Data", "Packets", "Conversations"], res.services.slice(0, 40).map(function (s) { return [s.name, PT.bytes(s.bytes), s.packets, s.flows]; })));
-    o.push("## Outside addresses", "", mdTable(["Address", "Name", "Sent to it", "Received from it", "Services", "First seen"],
-      res.outside.slice(0, 200).map(function (h) { return [h.ip, h.names.join(", "), PT.bytes(h.sent), PT.bytes(h.received), h.services.join(", "), PT.utc(h.first)]; })));
+    if (res.countries.length) o.push("## Countries", "", mdTable(["Country", "Addresses", "Sent to it", "Received from it"], res.countries.map(function (c) { return [c.name, c.addresses, PT.bytes(c.sent), PT.bytes(c.received)]; })),
+      "Countries are estimates from the address (" + res.geo + "). Large services answer from many countries, and a VPN or proxy shows its own.", "");
+    o.push("## Outside addresses", "", mdTable(["Address", "Name", "Country", "Sent to it", "Received from it", "Services", "First seen"],
+      res.outside.slice(0, 200).map(function (h) { return [h.ip, h.names.join(", "), PT.countryName(h.country), PT.bytes(h.sent), PT.bytes(h.received), h.services.join(", "), PT.utc(h.first)]; })));
     if (res.outside.length > 200) o.push("Only the 200 busiest of " + res.outside.length + " are listed.", "");
     o.push("## Local devices", "", mdTable(["Address", "Kind", "Device name", "Hardware address", "Sent", "Received", "Talked to"],
       res.local.slice(0, 200).map(function (h) { return [h.ip, PT.kindName[h.kind], h.device || h.names.join(", "), h.mac, PT.bytes(h.received), PT.bytes(h.sent), h.peers + " addresses"]; })));
@@ -887,13 +960,13 @@
     return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
   }
   PT.csv = function (res) {
-    var rows = [["first seen (UTC)", "last seen (UTC)", "protocol", "from", "from port", "to", "to port", "name", "service", "packets", "bytes sent", "bytes received", "result"]];
-    res.flows.forEach(function (f) { rows.push([PT.utc(f.first), PT.utc(f.last), f.proto, f.client, f.clientPort, f.server, f.serverPort, f.site, f.service, f.packets, f.sent, f.received, f.state]); });
+    var rows = [["first seen (UTC)", "last seen (UTC)", "protocol", "from", "from port", "to", "to port", "name", "country", "service", "packets", "bytes sent", "bytes received", "result"]];
+    res.flows.forEach(function (f) { rows.push([PT.utc(f.first), PT.utc(f.last), f.proto, f.client, f.clientPort, f.server, f.serverPort, f.site, PT.countryName(f.country || ""), f.service, f.packets, f.sent, f.received, f.state]); });
     return rows.map(function (r) { return r.map(csvCell).join(","); }).join("\r\n") + "\r\n";
   };
 
   PT.Reader = Reader;
   PT.MAX_FLOWS = MAX_FLOWS;
-  PT.analyse = function (bytes, name) { var r = new Reader(); r.feed(bytes); if (r.error && !r.format) throw new Error(r.error); return r.result(name, bytes.length); };
+  PT.analyse = function (bytes, name, pretend) { var r = new Reader(); r.feed(bytes); if (r.error && !r.format) throw new Error(r.error); return r.result(name, bytes.length, pretend); };
   return PT;
 });
