@@ -399,22 +399,19 @@ pktmon etl2pcap capture.etl --out capture.pcapng</pre>
     </div>
   </section>
 
-  <section class="frame stack">
-    <p class="tag">Before you rely on it</p>
-    <ul class="plain">
-      <li><b>Nothing found does not mean safe.</b> Most traffic is encrypted. This page sees who talked to whom and how much, not what was said.</li>
-      <li><b>It shows only what was recorded.</b> Traffic from before or after the recording, or from other devices that your computer cannot hear, is not in it.</li>
-      <li><b>Names are best guesses.</b> A name comes from a lookup or from the first message of a connection. One address can serve many sites.</li>
-      <li><b>A flag is a reason to look, not a verdict.</b> A port scan can be your own security tool, and an unusual port can be an ordinary program.</li>
-      <li><b>The recording is not changed.</b> It is read on this computer and nothing is saved unless you press a save button.</li>
-      <li><b>Browser extensions can read any page.</b> For a sensitive recording, use a private window with extensions switched off.</li>
-    </ul>
-    <footer><span>Packet Autopsy v0.1.0</span><span>pcap · pcapng · Ethernet · IPv4 · IPv6 · TCP · UDP · DNS · TLS · HTTP</span><span>country data by DB-IP, December 2026</span></footer>
-  </section>
-
   <details class="frame about" id="about">
     <summary class="tag">About Packet Autopsy <span class="side">technical details</span><span class="chev"></span></summary>
     <div class="about-body">
+      <div><h3>Before you rely on it</h3>
+        <ul class="plain">
+          <li><b>Nothing found does not mean safe.</b> Most traffic is encrypted. This page sees who talked to whom and how much, not what was said.</li>
+          <li><b>It shows only what was recorded.</b> Traffic from before or after the recording, or from other devices that your computer cannot hear, is not in it.</li>
+          <li><b>Names are best guesses.</b> A name comes from a lookup or from the first message of a connection. One address can serve many sites.</li>
+          <li><b>A flag is a reason to look, not a verdict.</b> A port scan can be your own security tool, and an unusual port can be an ordinary program.</li>
+          <li><b>The recording is not changed.</b> It is read on this computer and nothing is saved unless you press a save button.</li>
+          <li><b>Browser extensions can read any page.</b> For a sensitive recording, use a private window with extensions switched off.</li>
+        </ul>
+      </div>
       <div><h3>What it is</h3>
         <p>Packet Autopsy is a capture-file reader that runs entirely inside one web page. Give it a <code>.pcap</code> or <code>.pcapng</code> file and it lists the hosts in it, resolves them to names from the DNS answers and TLS and HTTP headers found in the same capture, groups the traffic into conversations and services, and raises a short list of findings. There is no server, no installer and no account.</p></div>
       <div><h3>Why it is useful</h3>
@@ -512,6 +509,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.</pre></div>
     </div>
   </details>
+
+  <footer><span>Packet Autopsy v0.1.0</span><span>pcap · pcapng · Ethernet · IPv4 · IPv6 · TCP · UDP · DNS · TLS · HTTP</span><span>country data by DB-IP, December 2026</span></footer>
 </main>
 <script>
 /* Packet Autopsy core: reads a capture file piece by piece and builds the picture of who talked to whom.
