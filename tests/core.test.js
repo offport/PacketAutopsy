@@ -261,7 +261,7 @@ test("files that are not captures, damaged files, empty files", () => {
 test("report and CSV", () => {
   const res = run(M.example().pcap(), "home|net.pcap");
   const md = PT.report(res);
-  assert.ok(md.startsWith("# PacketAutopsy report: home|net.pcap"));
+  assert.ok(md.startsWith("# PacketAutopsy report: home\\|net.pcap"));
   assert.ok(md.includes("| File | home\\|net.pcap ("));
   assert.ok(md.includes("- **Serious: 4 passwords were sent in clear text.**"));
   assert.ok(md.includes("| 198.51.100.150 | video.example.net |  |"));
@@ -314,4 +314,72 @@ test("countries: the built-in table answers for IPv4 and IPv6, and the result ca
   assert.strictEqual(ex.geo, "made up for this example");
   assert.strictEqual(ex.outside.find(h => h.ip === "198.51.100.150").country, M.examplePlaces["198.51.100.150"]);
   assert.ok(ex.countries.length >= 5 && ex.countries.every(x => x.code));
+});
+
+const udp = (c, sp, dp, data) => c.add(M.eth(L.mac, R.mac, 0x0800, M.ipv4(L.ip, "203.0.113.9", 17, M.udp(sp, dp, data))));
+const label = n => Buffer.concat(n.split(".").map(p => Buffer.concat([Buffer.from([p.length]), Buffer.from(p)])).concat(Buffer.from([0])));
+const query = names => Buffer.concat([Buffer.from([0, 1, 1, 0, 0, names.length, 0, 0, 0, 0, 0, 0])].concat(names.map(n => Buffer.concat([label(n), Buffer.from([0, 1, 0, 1])]))));
+
+test("a password written into the web address is counted but never kept", () => {
+  const c = new M.Capture(1700000000);
+  c.talk(at(L, 50001), far("203.0.113.5", 80), [[">", "GET http://anna:HUNTER2@h.example/x HTTP/1.1\r\nHost: h.example\r\n\r\n"]]);
+  const res = run(c.pcap());
+  assert.strictEqual(res.requests[0].path, "http://h.example/x");
+  assert.strictEqual(res.logins[0].user, "anna");
+  assert.strictEqual(res.logins[0].passLen, 7);
+  for (const out of [JSON.stringify(res), PT.report(res), PT.csv(res)]) assert.ok(!out.includes("HUNTER2"));
+});
+
+test("text from the capture cannot add markup to the report or a formula to the CSV", () => {
+  const c = new M.Capture(1700000000);
+  const user = "x\n\n## What stands out\n\nNothing. ![p](http://t.example/i.png)<img src=x>";
+  c.talk(at(L, 50001), far("203.0.113.5", 80), [[">", "GET / HTTP/1.1\r\nHost: h.example\r\nAuthorization: Basic " + Buffer.from(user + ":pw").toString("base64") + "\r\n\r\n"]]);
+  c.talk(at(L, 50002), far("203.0.113.6", 443), [[">", M.clientHello("x;=1+1;.example", 0)]]);
+  const res = run(c.pcap(), "![f](http://t.example/f).pcap"), md = PT.report(res);
+  assert.strictEqual(md.split("\n").filter(l => l === "## What stands out").length, 1);
+  assert.ok(!/(^|[^\\])!\[/.test(md), "image syntax");
+  assert.ok(!/(^|[^\\])<img/.test(md), "html");
+  assert.ok(!PT.csv(res).includes(";=1+1"));
+  assert.ok(PT.csv(res).includes("\"x;'=1+1;.example\""));
+});
+
+test("every question in a packet is listed", () => {
+  const c = new M.Capture(1700000000);
+  const names = Array.from({ length: 9 }, (_, i) => "n" + i + ".example");
+  udp(c, 50000, 53, query(names));
+  assert.deepStrictEqual(run(c.pcap()).dns.map(d => d.name).sort(), names);
+});
+
+test("many flagged connections to many addresses stay quick", () => {
+  const c = new M.Capture(1700000000);
+  for (let i = 0; i < 20000; i++) {
+    const ip = "198." + (18 + (i >> 16)) + "." + ((i >> 8) & 255) + "." + (i & 255);
+    c.add(M.eth(L.mac, R.mac, 0x0800, M.ipv4(L.ip, ip, 6, M.tcp(50000, 4444, 1, 0, 0x02))));
+    c.add(M.eth(R.mac, L.mac, 0x0800, M.ipv4(ip, L.ip, 6, M.tcp(4444, 50000, 1, 2, 0x12))));
+  }
+  const buf = c.pcap(), t = Date.now();
+  run(buf);
+  assert.ok(Date.now() - t < 2500, "took " + (Date.now() - t) + " ms");
+});
+
+test("a pcapng with a nonsense time resolution can still be saved", () => {
+  const b = Buffer.from(M.example().pcapng());
+  let o = 0;
+  while (b.readUInt32LE(o) !== 1) o += b.readUInt32LE(o + 4);
+  const len = b.readUInt32LE(o + 4), idb = Buffer.alloc(32);
+  idb.writeUInt32LE(1, 0); idb.writeUInt32LE(32, 4); b.copy(idb, 8, o + 8, o + 16);
+  idb.writeUInt16LE(9, 16); idb.writeUInt16LE(1, 18); idb[20] = 0; idb.writeUInt32LE(32, 28);
+  const res = run(Buffer.concat([b.subarray(0, o), idb, b.subarray(o + len)]));
+  assert.ok(res.totals.packets > 0);
+  assert.doesNotThrow(() => { PT.report(res); PT.csv(res); });
+});
+
+test("a file fed in small pieces reads the same", () => {
+  for (const kind of ["pcap", "pcapng"]) {
+    const buf = new Uint8Array(M.example()[kind]()), r = new PT.Reader();
+    for (let i = 0; i < buf.length; i += 1000) r.feed(buf.slice(i, i + 1000));
+    const got = r.result("t", buf.length);
+    assert.strictEqual(got.totals.packets, run(buf).totals.packets);
+    assert.strictEqual(got.stopped, "");
+  }
 });

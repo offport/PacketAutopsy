@@ -6,7 +6,7 @@ See who your computer talked to, in your browser, offline.
 
 ![A saved network recording goes in and is read packet by packet. Out comes who talked to whom, and nothing leaves this computer](docs/overview.svg)
 
-PacketAutopsy is **one file**: `packetautopsy.html`. There is nothing to install. Drop a saved network recording (a `.pcap` or `.pcapng` capture file) on the page and it shows every address in it, the names behind them, the countries they are in, what kind of traffic it was and anything that stands out. The recording is read on your computer, and the page cannot connect to the internet.
+PacketAutopsy is **one file**: `packetautopsy.html`. There is nothing to install. Drop a saved network recording (a `.pcap` or `.pcapng` capture file) on the page and it shows every address in it, the names behind them, the countries they are in, what kind of traffic it was and anything that stands out. The recording is read on your computer and is not uploaded: once open, the page's security policy stops it from sending or fetching anything.
 
 ![PacketAutopsy in dark mode showing the findings for a made-up home network: four passwords sent in clear text and a port scan](docs/result-dark.png)
 
@@ -19,6 +19,8 @@ PacketAutopsy is **one file**: `packetautopsy.html`. There is nothing to install
 All screenshots use the built-in example, a made-up recording. Every address, name and password in it is invented, and so are the countries shown for those addresses.
 
 ## How to use it
+
+A hosted copy (for example on GitHub Pages) is fine for trying it out, but it is downloaded from that website on every visit. For a sensitive recording use the downloaded file.
 
 1. Download `packetautopsy.html` (or download this whole project as a ZIP and unpack it).
 2. Double-click `packetautopsy.html`. It opens in your browser.
@@ -61,7 +63,7 @@ The same steps are on the page under **No recording yet? How to make one**.
 | Where in the world | A map with a dot on each country reached, sized by traffic, and a table of countries |
 | Outside addresses | Every address on the internet, with its name and country, how much was sent to it and received from it, the services used, and when it was first seen |
 | Sites by name | Names that programs sent in clear text when connecting (TLS and HTTP), with the TLS version offered |
-| Names looked up | Every DNS, mDNS and LLMNR question, how often it was asked, and the answer |
+| Names looked up | DNS, mDNS and LLMNR questions sent over UDP (up to 50,000 different names), how often each was asked, and the answer |
 | Logins seen in clear text | Where a password crossed the network unencrypted, and for which user name. The password itself is never shown or saved |
 | Unencrypted web requests | Method, site, path and the program that asked |
 | Devices on the local network | Address, device name (from DHCP), hardware address, traffic |
@@ -97,8 +99,8 @@ A finding is a reason to look, not a verdict, and a recording with no findings i
 
 ## Privacy and safety
 
-- The page's Content Security Policy is `default-src 'none'; connect-src 'none'`. The browser itself blocks every network request the page could make. Scripts are allowed by hash only.
-- Text from the capture is put on the page as text, never as markup.
+- The page's Content Security Policy is `default-src 'none'; connect-src 'none'`. Once the page is open, the browser blocks it from fetching or sending data; links you click still open normally. Scripts are allowed by hash only.
+- Text from the capture is put on the page as text, never as markup, and is escaped in the Markdown report.
 - Passwords found in the capture are counted and reported by length only. They are not kept in memory after reading, shown, or written to any saved file.
 - CSV cells that a spreadsheet would run as a formula are neutralised.
 - Countries come from a table stored inside the page, so no address is sent anywhere to be looked up.
@@ -142,8 +144,12 @@ NODE_PATH=<folder with playwright> node tests/browser.js [--shots]
 | `data/` | The country table, the land outline and the country centre points, with their sources in `data/SOURCE.md` |
 | `build.py` | Puts everything into one file and writes the script hashes into its Content Security Policy |
 
+## Licence
+
+Packet Autopsy is released under the MIT licence, see `LICENSE`. The data it includes keeps its own licences, below; the full texts are also inside the page.
+
 ## Credits
 
-- Country data: [IP Geolocation by DB-IP](https://db-ip.com), IP to Country Lite, Creative Commons Attribution 4.0.
+- Country data: [IP Geolocation by DB-IP](https://db-ip.com), IP to Country Lite, [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/), converted to a compact country-level table.
 - Land outline: made from [Natural Earth](https://www.naturalearthdata.com) 110m land, public domain.
 - Country centre points: [world-countries-centroids](https://github.com/gavinr/world-countries-centroids) by Gavin Rehkemper, MIT licence.

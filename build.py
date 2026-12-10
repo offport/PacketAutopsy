@@ -10,6 +10,7 @@ import base64
 import csv
 import gzip
 import hashlib
+from html import escape
 import io
 import json
 import pathlib
@@ -68,6 +69,8 @@ def main():
         "POINTS": points(),
         "LAND": land,
         "APP": read("app.js"),
+        "OWNLICENSE": escape((ROOT / "LICENSE").read_text(encoding="utf-8").strip()),
+        "MITDATA": escape((ROOT / "data" / "CENTROIDS-LICENSE.txt").read_text(encoding="utf-8").strip()),
         "VERSION": VERSION,
     }
     for key, text in parts.items():

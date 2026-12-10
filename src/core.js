@@ -12,6 +12,9 @@
   var TEXTCAP = 1500;      // enough of a mail or FTP session to see the login
   var MAX_FLOWS = 300000;  // conversations kept apart; past this the rest are only counted
   var MAX_NAMES = 50000;
+  var MAX_HELD = 256 * 1024 * 1024;   // bytes of unfinished connection heads held at once
+  var MAX_TIME = 253402300000;        // seconds; later than year 9999 is a broken time stamp
+  function stamp(t) { return t > 0 && t < MAX_TIME ? t : 0; }
   var TL_MAX = 4096;
   var DONE = 1;
 
@@ -168,6 +171,7 @@
     this.macs = new Map();       // local address -> hardware address
     this.arp = new Map();        // address -> Set of hardware addresses that claimed it
     this.dhcp = new Map();       // hardware address -> {host, ip}
+    this.held = 0;
     this.tl = { t0: null, w: 0.01, b: new Float64Array(TL_MAX), p: new Float64Array(TL_MAX), n: 0 };
     this.links = {};
   }
@@ -282,7 +286,7 @@
             n: [0, 0], by: [0, 0], first: ts, last: ts, firstDir: dir, syn: -1, synack: false, rst: [false, false], st: [null, null],
             tls: null, http: null, res: null, ssh: null, creds: null };
       this.flows.set(key, f);
-      if (mo >= 0 && (sk === "private" || sk === "shared" || sk === "link") && !this.macs.has(ss)) this.macs.set(ss, mac(b, mo));
+      if (mo >= 0 && (sk === "private" || sk === "shared" || sk === "link") && !this.macs.has(ss) && this.macs.size < MAX_NAMES) this.macs.set(ss, mac(b, mo));
     }
     f.n[dir]++; f.by[dir] += orig;
     if (ts < f.first) f.first = ts;
@@ -309,8 +313,11 @@
     var off = (seq - s.base) >>> 0;
     if (off >= CAP) return;
     var len = Math.min(end - p, CAP - off);
+    if (!s.buf && this.held >= MAX_HELD) { f.st[dir] = DONE; return; }
+    var had = s.buf ? s.buf.length : 0;
     if (!s.buf) s.buf = new Uint8Array(Math.min(CAP, Math.max(512, off + len)));
     else if (s.buf.length < off + len) { var nb = new Uint8Array(Math.min(CAP, Math.max(off + len, s.buf.length * 2))); nb.set(s.buf); s.buf = nb; }
+    this.held += s.buf.length - had;
     s.buf.set(b.subarray(p, p + len), off);
     if (off <= s.end) {
       if (off + len > s.end) s.end = off + len;
@@ -326,6 +333,7 @@
     } else if (!s.pend) s.pend = [off, off + len];
     else if (s.pend.length < 32) s.pend.push(off, off + len);
     this.sniff(f, dir, s, false);
+    if (f.st[dir] === DONE) this.held -= s.buf.length;
   };
 
   function starts(d, n, word) { if (n < word.length) return false; for (var i = 0; i < word.length; i++) if (d[i] !== word.charCodeAt(i)) return false; return true; }
@@ -439,7 +447,13 @@
     var auth = /\r\n(?:proxy-)?authorization:\s*basic\s+([A-Za-z0-9+\/=]+)/i.exec(head);
     var ct = /\r\ncontent-type:\s*([^\r\n;]+)/i.exec(head);
     var path = first[2] || "";
-    f.http = { method: first[1] || "", host: host ? clip(host[1].trim().toLowerCase(), 253) : "", path: clip(path.replace(/\?.*$/, ""), 160), agent: ua ? clip(ua[1].trim(), 160) : "" };
+    var info = /^([a-z][a-z0-9+.\-]*:\/\/)?([^\/?#]*)@([\s\S]*)$/i.exec(path);
+    if (info) {                                       // user:password@host in the address: never keep it
+      path = (info[1] || "") + info[3];
+      var ci = info[2].indexOf(":");
+      if (ci >= 0) addCred(f, "web address (the password is in the link)", info[2].slice(0, ci), info[2].slice(ci + 1));
+    }
+    f.http = { method: first[1] || "", host: host ? clip(host[1].trim().toLowerCase().replace(/^.*@/, ""), 253) : "", path: clip(path.replace(/[?#].*$/, ""), 160), agent: ua ? clip(ua[1].trim(), 160) : "" };
     if (auth) {
       var dec = b64(auth[1]);
       if (dec != null) { var c = dec.indexOf(":"); addCred(f, "HTTP sign-in box (Basic)", c < 0 ? dec : dec.slice(0, c), c < 0 ? "" : dec.slice(c + 1)); }
@@ -493,15 +507,17 @@
   A.dnsPacket = function (b, p, end, how) {
     if (end - p < 12) return;
     var flags = u16(b, p + 2), qd = u16(b, p + 4), an = u16(b, p + 6);
-    var resp = (flags & 0x8000) !== 0, rcode = flags & 15, q = p + 12, asked = "", rec = null, i, r;
-    if (qd > 4 || an > 64) return;
-    for (i = 0; i < qd; i++) {
+    var resp = (flags & 0x8000) !== 0, rcode = flags & 15, q = p + 12, asked = "", rec = null, i, r, recs = [];
+    for (i = 0; i < qd; i++) {                       // each pass uses at least 5 bytes, so the packet bounds the loop
       r = readName(b, q, p, end); if (!r || r[1] + 4 > end) return;
       var qt = u16(b, r[1]); q = r[1] + 4;
-      if (i === 0 && r[0]) { asked = r[0]; rec = this.dnsRec(asked, how); if (rec) { rec.types[QTYPE[qt] || ("type " + qt)] = 1; if (!resp) rec.q++; } }
+      if (!r[0]) continue;
+      var one = this.dnsRec(r[0], how);
+      if (one) { one.types[QTYPE[qt] || ("type " + qt)] = 1; if (!resp) one.q++; recs.push(one); }
+      if (qd === 1) { asked = r[0]; rec = one; }
     }
     if (!resp) return;
-    if (rec) { if (rcode === 3) rec.nx = true; else if (rcode === 0 && an > 0) rec.ok = true; else if (rcode !== 0) rec.fail = true; }
+    recs.forEach(function (x) { if (rcode === 3) x.nx = true; else if (rcode === 0 && an > 0) x.ok = true; else if (rcode !== 0) x.fail = true; });
     for (i = 0; i < an; i++) {
       r = readName(b, q, p, end); if (!r || r[1] + 10 > end) return;
       var ty = u16(b, r[1]), rl = u16(b, r[1] + 8), rd = r[1] + 10;
@@ -540,6 +556,7 @@
       q = v + l;
     }
     if (b[p] !== 1) return;                 // only what the device says about itself
+    if (!this.dhcp.has(hw) && this.dhcp.size >= MAX_NAMES) return;
     var rec = this.dhcp.get(hw) || { host: "", ip: "" };
     if (host) rec.host = host;
     var ip = want || ci;
@@ -552,19 +569,19 @@
     var spa = u32(b, p + 14);
     if (!spa) return;
     var ip = ip4s(spa), hw = mac(b, p + 8), set = this.arp.get(ip);
-    if (!set) { set = new Set(); this.arp.set(ip, set); }
+    if (!set) { if (this.arp.size >= MAX_NAMES) return; set = new Set(); this.arp.set(ip, set); }
     if (set.size < 6) set.add(hw);
-    this.macs.set(ip, hw);
+    if (this.macs.has(ip) || this.macs.size < MAX_NAMES) this.macs.set(ip, hw);
   };
   A.fileName = function (ip, name) {
     var l = this.fileNames.get(ip);
-    if (!l) this.fileNames.set(ip, [name]); else if (l.length < 3 && l.indexOf(name) < 0) l.push(name);
+    if (!l) { if (this.fileNames.size < MAX_NAMES) this.fileNames.set(ip, [name]); } else if (l.length < 3 && l.indexOf(name) < 0) l.push(name);
   };
 
   /* ---------- the file reader: classic pcap and pcapng, fed in pieces ---------- */
   function Reader() {
     this.a = new Analysis();
-    this.buf = null; this.pos = 0;
+    this.buf = null; this.pos = 0; this.parts = []; this.have = 0; this.need = 0;
     this.format = ""; this.le = true; this.nano = false; this.link = 1; this.snap = 0;
     this.ifaces = []; this.error = ""; this.read = 0;
   }
@@ -572,14 +589,18 @@
   R.feed = function (chunk) {
     if (this.error) return;
     this.read += chunk.length;
-    if (this.buf && this.pos < this.buf.length) {
-      var rem = this.buf.length - this.pos, nb = new Uint8Array(rem + chunk.length);
-      nb.set(this.buf.subarray(this.pos)); nb.set(chunk, rem);
-      this.buf = nb;
-    } else this.buf = chunk;
-    this.pos = 0;
+    this.parts.push(chunk); this.have += chunk.length;
+    if (this.have < this.need) return;               // a large block is still arriving: do not copy it again and again
+    var all = this.parts[0];
+    if (this.parts.length > 1) {
+      all = new Uint8Array(this.have);
+      for (var i = 0, at = 0; i < this.parts.length; i++) { all.set(this.parts[i], at); at += this.parts[i].length; }
+    }
+    this.buf = all; this.pos = 0; this.need = 0;
     try { this.parse(); } catch (e) { this.error = "This file could not be read to the end: " + (e && e.message || e); }
-    if (this.error) this.buf = null;
+    var rest = !this.error && this.buf ? this.buf.subarray(this.pos) : null;
+    this.parts = rest && rest.length ? [rest] : []; this.have = rest ? rest.length : 0;
+    this.buf = null;
   };
   R.parse = function () {
     var b = this.buf, len = b.length;
@@ -605,7 +626,7 @@
       while (this.pos + 16 <= len) {
         var o = this.pos, incl = r32(b, o + 8, this.le), orig = r32(b, o + 12, this.le);
         if (incl > 0x4000000) { this.error = "The file is damaged after packet " + this.a.totals.packets + ", so reading stopped there."; return; }
-        if (o + 16 + incl > len) return;
+        if (o + 16 + incl > len) { this.need = 16 + incl; return; }
         this.a.packet(b, o + 16, incl, orig < incl ? incl : orig, r32(b, o, this.le) + r32(b, o + 4, this.le) / div, this.link);
         this.pos = o + 16 + incl;
       }
@@ -621,7 +642,7 @@
       }
       var type = r32(b, p, this.le), bl = r32(b, p + 4, this.le);
       if (bl < 12 || (bl & 3) || bl > 0x4000000) { this.error = "The file is damaged after packet " + this.a.totals.packets + ", so reading stopped there."; return; }
-      if (p + bl > len) return;
+      if (p + bl > len) { this.need = bl; return; }
       var body = p + 8, be = p + bl - 4;
       if (type === 1 && be - body >= 8) {
         var itf = { link: r16(b, body, this.le), div: 1e6 }, q = body + 8;
@@ -637,7 +658,7 @@
         var it = this.ifaces[r32(b, body, this.le)] || this.ifaces[0] || { link: 1, div: 1e6 };
         var cap = r32(b, body + 12, this.le), ol2 = r32(b, body + 16, this.le);
         if (body + 20 + cap > be) cap = be - body - 20;
-        this.a.packet(b, body + 20, cap, ol2 < cap ? cap : ol2, (r32(b, body + 4, this.le) * 4294967296 + r32(b, body + 8, this.le)) / it.div, it.link);
+        this.a.packet(b, body + 20, cap, ol2 < cap ? cap : ol2, stamp((r32(b, body + 4, this.le) * 4294967296 + r32(b, body + 8, this.le)) / it.div), it.link);
       } else if (type === 3 && be - body >= 4) {
         var it3 = this.ifaces[0] || { link: 1 }, ol3 = r32(b, body, this.le), cap3 = Math.min(be - body - 4, ol3);
         this.a.packet(b, body + 4, cap3, ol3, 0, it3.link);
@@ -645,7 +666,7 @@
         var it2 = this.ifaces[r16(b, body, this.le)] || this.ifaces[0] || { link: 1, div: 1e6 };
         var cap2 = r32(b, body + 12, this.le), ol4 = r32(b, body + 16, this.le);
         if (body + 20 + cap2 > be) cap2 = be - body - 20;
-        this.a.packet(b, body + 20, cap2, ol4 < cap2 ? cap2 : ol4, (r32(b, body + 4, this.le) * 4294967296 + r32(b, body + 8, this.le)) / it2.div, it2.link);
+        this.a.packet(b, body + 20, cap2, ol4 < cap2 ? cap2 : ol4, stamp((r32(b, body + 4, this.le) * 4294967296 + r32(b, body + 8, this.le)) / it2.div), it2.link);
       } else if (type === 4) {
         var n = body;
         while (n + 4 <= be) {
@@ -763,8 +784,10 @@
         local.push(row);
       }
     });
+    var byIp = new Map(); local.forEach(function (r) { byIp.set(r.ip, r); });
     a.dhcp.forEach(function (d, hw) {          // a device that only asked for an address still counts as seen
-      if (d.host && d.ip) local.forEach(function (r) { if (r.ip === d.ip && !r.device) { r.device = d.host; if (!r.mac) r.mac = hw; } });
+      var r = d.host && d.ip ? byIp.get(d.ip) : null;
+      if (r && !r.device) { r.device = d.host; if (!r.mac) r.mac = hw; }
     });
     outside.sort(function (x, y) { return (y.sent + y.received) - (x.sent + x.received); });
     var cmap = {}, countries = [];
@@ -818,13 +841,10 @@
 
   /* ---------- what stands out ---------- */
   function listSome(items, n) { return items.length > n ? items.slice(0, n).join(", ") + " and " + (items.length - n) + " more" : items.join(", "); }
-  function withName(res, ip) {
-    var all = res.outside.concat(res.local);
-    for (var i = 0; i < all.length; i++) if (all[i].ip === ip) return all[i].names.length ? ip + " (" + all[i].names[0] + ")" : all[i].device ? ip + " (" + all[i].device + ")" : ip;
-    return ip;
-  }
   function flagsFor(res, a) {
-    var F = [];
+    var F = [], label = new Map();
+    res.outside.concat(res.local).forEach(function (h) { label.set(h.ip, h.names.length ? h.ip + " (" + h.names[0] + ")" : h.device ? h.ip + " (" + h.device + ")" : h.ip); });
+    function withName(res, ip) { return label.get(ip) || ip; }
     function add(level, title, why, items) { F.push({ level: level, title: title, why: why, items: items || [] }); }
 
     if (res.logins.length) {
@@ -858,7 +878,7 @@
         insideOut.push(INSIDE_ONLY[f.serverPort] + (f.serverKind === "public" ? " from " + f.client + " out to " + withName(res, f.server) : " from the internet address " + withName(res, f.client) + " in to " + f.server));
       if (NOTABLE[f.serverPort] && real && f.proto === "TCP") notable.push("port " + f.serverPort + " (" + NOTABLE[f.serverPort] + ") from " + f.client + " to " + withName(res, f.server));
     });
-    function uniq(l) { return l.filter(function (x, i) { return l.indexOf(x) === i; }); }
+    function uniq(l) { return Array.from(new Set(l)); }
     clearUse = uniq(clearUse); insideOut = uniq(insideOut); notable = uniq(notable);
     if (clearUse.length) add("med", "Services that send the login in clear text were used", "FTP, Telnet, POP3 and IMAP on their plain ports do not encrypt anything, including the user name and password. Each has an encrypted replacement.", clearUse.slice(0, 12));
     if (insideOut.length) add("med", "A service meant for the local network crossed the internet", "File sharing, Remote Desktop, Telnet and VNC are meant to stay inside a home or office network. Seeing them cross to or from a public address is worth checking: it is either set up on purpose or a risk.", insideOut.slice(0, 12));
@@ -907,7 +927,7 @@
     if (s < 86400) return Math.floor(s / 3600) + " h " + Math.round((s % 3600) / 60) + " min";
     return Math.floor(s / 86400) + " d " + Math.round((s % 86400) / 3600) + " h";
   };
-  PT.utc = function (ts) { return ts ? new Date(ts * 1000).toISOString().replace("T", " ").replace(/\.\d+Z$/, " UTC") : ""; };
+  PT.utc = function (ts) { return ts > 0 && ts < MAX_TIME ? new Date(ts * 1000).toISOString().replace("T", " ").replace(/\.\d+Z$/, " UTC") : ""; };
   PT.levelName = { high: "Serious", med: "Look at", low: "Worth knowing" };
   PT.kindName = { "public": "internet", "private": "local network", shared: "provider or VPN range", link: "local link", loopback: "this computer", group: "group", none: "none" };
   PT.verdict = function (res) {
@@ -917,30 +937,32 @@
     if (me) return { cls: "med", head: me === 1 ? "One thing to look at" : me + " things to look at", text: "Nothing certain, but worth checking." };
     return { cls: "", head: "Nothing stood out", text: "None of the checks found a problem. That is not proof that the traffic is harmless: most traffic is encrypted and this page sees only who talked to whom." };
   };
-  function mdCell(s) { return String(s == null ? "" : s).replace(/\|/g, "\\|").replace(/[\r\n]+/g, " "); }
+  // text from the capture must stay text: no new lines, no markup, no links or images
+  function md(s) { return String(s == null ? "" : s).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").replace(/[\\`*_\[\]<>|!#~&]/g, "\\$&"); }
   function mdTable(head, rows) {
     return "| " + head.join(" | ") + " |\n|" + head.map(function () { return "---"; }).join("|") + "|\n" +
-      rows.map(function (r) { return "| " + r.map(mdCell).join(" | ") + " |"; }).join("\n") + "\n";
+      rows.map(function (r) { return "| " + r.map(md).join(" | ") + " |"; }).join("\n") + "\n";
   }
   PT.report = function (res) {
     var v = PT.verdict(res), o = [];
-    o.push("# PacketAutopsy report" + (res.file.name ? ": " + res.file.name : ""), "");
+    o.push("# PacketAutopsy report" + (res.file.name ? ": " + md(res.file.name) : ""), "");
     o.push("**" + v.head + ".** " + v.text, "");
     o.push(mdTable(["", ""], [
       ["File", (res.file.name || "") + " (" + PT.bytes(res.file.size) + ", " + res.file.format + ", " + res.file.links.join(" + ") + ")"],
       ["Recorded", res.totals.first ? PT.utc(res.totals.first) + " to " + PT.utc(res.totals.last) + " (" + PT.span(res.totals.seconds) + ")" : "no time stamps"],
       ["Packets", res.totals.packets], ["Data", PT.bytes(res.totals.bytes)],
       ["Outside addresses", res.outside.length], ["Local devices", res.local.length], ["Conversations", res.flows.length]]));
-    if (res.stopped) o.push("> " + res.stopped, "");
+    if (res.stopped) o.push("> " + md(res.stopped), "");
     o.push("## What stands out", "");
     if (!res.flags.length) o.push("Nothing.", "");
     res.flags.forEach(function (f) {
       o.push("- **" + PT.levelName[f.level] + ": " + f.title + ".** " + f.why);
-      f.items.forEach(function (it) { o.push("  - " + it); });
+      f.items.forEach(function (it) { o.push("  - " + md(it)); });
     });
     o.push("", "## Kinds of traffic", "", mdTable(["Service", "Data", "Packets", "Conversations"], res.services.slice(0, 40).map(function (s) { return [s.name, PT.bytes(s.bytes), s.packets, s.flows]; })));
     if (res.countries.length) o.push("## Countries", "", mdTable(["Country", "Addresses", "Sent to it", "Received from it"], res.countries.map(function (c) { return [c.name, c.addresses, PT.bytes(c.sent), PT.bytes(c.received)]; })),
-      "Countries are estimates from the address (" + res.geo + "). Large services answer from many countries, and a VPN or proxy shows its own.", "");
+      "Countries are estimates from the address (" + res.geo + "). Large services answer from many countries, and a VPN or proxy shows its own." +
+      (res.geo.indexOf("DB-IP") === 0 ? " [IP Geolocation by DB-IP](https://db-ip.com), CC BY 4.0." : ""), "");
     o.push("## Outside addresses", "", mdTable(["Address", "Name", "Country", "Sent to it", "Received from it", "Services", "First seen"],
       res.outside.slice(0, 200).map(function (h) { return [h.ip, h.names.join(", "), PT.countryName(h.country), PT.bytes(h.sent), PT.bytes(h.received), h.services.join(", "), PT.utc(h.first)]; })));
     if (res.outside.length > 200) o.push("Only the 200 busiest of " + res.outside.length + " are listed.", "");
@@ -957,7 +979,8 @@
   function csvCell(v) {
     v = String(v == null ? "" : v);
     if (/^[=+\-@\t\r]/.test(v)) v = "'" + v;           // never let a spreadsheet run a cell as a formula
-    return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+    v = v.replace(/([;\t\r\n])(?=[ ]*[=+\-@])/g, "$1'");   // nor a piece of it, where ; or tab separates columns
+    return /[",;\t\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
   }
   PT.csv = function (res) {
     var rows = [["first seen (UTC)", "last seen (UTC)", "protocol", "from", "from port", "to", "to port", "name", "country", "service", "packets", "bytes sent", "bytes received", "result"]];
