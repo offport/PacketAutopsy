@@ -1,20 +1,20 @@
-<img src="docs/logo.svg" width="96" alt="PacketAutopsy logo">
+<img src="docs/logo.svg" width="96" alt="Packet Autopsy logo">
 
-# PacketAutopsy
+# Packet Autopsy
 
 See who your computer talked to, in your browser, offline.
 
 ![A saved network recording goes in and is read packet by packet. Out comes who talked to whom, and nothing leaves this computer](docs/overview.svg)
 
-PacketAutopsy is **one file**: `packetautopsy.html`. There is nothing to install. Drop a saved network recording (a `.pcap` or `.pcapng` capture file) on the page and it shows every address in it, the names behind them, the countries they are in, what kind of traffic it was and anything that stands out. The recording is read on your computer and is not uploaded: once open, the page's security policy stops it from sending or fetching anything.
+Packet Autopsy is **one file**: `packetautopsy.html`. There is nothing to install. Drop a saved network recording (a `.pcap` or `.pcapng` capture file) on the page and it shows every address in it, the names behind them, the countries they are in, what kind of traffic it was and anything that stands out. The recording is read on your computer and is not uploaded: once open, the page's security policy stops it from sending or fetching anything.
 
-![PacketAutopsy in dark mode showing the findings for a made-up home network: four passwords sent in clear text and a port scan](docs/result-dark.png)
+![Packet Autopsy in dark mode showing the findings for a made-up home network: four passwords sent in clear text and a port scan](docs/result-dark.png)
 
-![PacketAutopsy's world map with a dot on each country reached, and the table of countries](docs/map-dark.png)
+![Packet Autopsy's world map with a dot on each country reached, and the table of countries](docs/map-dark.png)
 
-![PacketAutopsy's tables: outside addresses with names, sites by name and looked-up names](docs/tables-dark.png)
+![Packet Autopsy's tables: outside addresses with names, sites by name and looked-up names](docs/tables-dark.png)
 
-![PacketAutopsy in light mode](docs/result-light.png)
+![Packet Autopsy in light mode](docs/result-light.png)
 
 All screenshots use the built-in example, a made-up recording. Every address, name and password in it is invented, and so are the countries shown for those addresses.
 
