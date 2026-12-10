@@ -261,7 +261,7 @@ test("files that are not captures, damaged files, empty files", () => {
 test("report and CSV", () => {
   const res = run(M.example().pcap(), "home|net.pcap");
   const md = PT.report(res);
-  assert.ok(md.startsWith("# PacketAutopsy report: home\\|net.pcap"));
+  assert.ok(md.startsWith("# Packet Autopsy report: home\\|net.pcap"));
   assert.ok(md.includes("| File | home\\|net.pcap ("));
   assert.ok(md.includes("- **Serious: 4 passwords were sent in clear text.**"));
   assert.ok(md.includes("| 198.51.100.150 | video.example.net |  |"));

@@ -1,4 +1,4 @@
-/* PacketAutopsy page: reads the chosen file through PT.Reader and draws the result.
+/* Packet Autopsy page: reads the chosen file through PT.Reader and draws the result.
    Everything that comes from the capture goes on the page as text (textContent), never as markup. */
 (function () {
   "use strict";
@@ -96,7 +96,7 @@
       return step();
     }).then(function (r) {
       if (!r) return null;
-      if (!r.format) throw new Error(file.size < 4 ? "This file is empty." : "This is not a capture file. PacketAutopsy reads .pcap and .pcapng files, as saved by Wireshark, tcpdump and similar programs.");
+      if (!r.format) throw new Error(file.size < 4 ? "This file is empty." : "This is not a capture file. Packet Autopsy reads .pcap and .pcapng files, as saved by Wireshark, tcpdump and similar programs.");
       return geoReady.then(function () {
         var res = r.result(NAME, file.size, pretend);
         res.readMs = Date.now() - t0;

@@ -87,7 +87,7 @@ const tmp = fs.mkdtempSync(path.join(require("os").tmpdir(), "pt-"));
   const grab = async sel => { const [d] = await Promise.all([p.waitForEvent("download"), p.click(sel)]); const f = path.join(tmp, d.suggestedFilename()); await d.saveAs(f); return [d.suggestedFilename(), fs.readFileSync(f, "utf8")]; };
   let [name, body] = await grab("#save-md");
   assert.strictEqual(name, "example-home-network-packetautopsy.md");
-  assert.ok(body.startsWith("# PacketAutopsy report: example-home-network.pcapng") && body.includes("| 198.51.100.150 | video.example.net |"));
+  assert.ok(body.startsWith("# Packet Autopsy report: example-home-network.pcapng") && body.includes("| 198.51.100.150 | video.example.net |"));
   [name, body] = await grab("#save-csv");
   assert.strictEqual(name, "example-home-network-conversations.csv");
   assert.ok(body.charCodeAt(0) === 0xfeff && body.split("\r\n").length > 60);

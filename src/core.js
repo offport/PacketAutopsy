@@ -1,4 +1,4 @@
-/* PacketAutopsy core: reads a capture file piece by piece and builds the picture of who talked to whom.
+/* Packet Autopsy core: reads a capture file piece by piece and builds the picture of who talked to whom.
    No DOM in here, so the same file runs in the page and in the tests (node). */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
@@ -613,7 +613,7 @@
       else {
         this.error = (b[0] === 0x1f && b[1] === 0x8b) ? "This is a compressed file. Unpack it first, then choose the capture inside."
           : starts(b, len, "PK") ? "This is a ZIP file. Unpack it first, then choose the capture inside."
-          : "This is not a capture file. PacketAutopsy reads .pcap and .pcapng files, as saved by Wireshark, tcpdump and similar programs.";
+          : "This is not a capture file. Packet Autopsy reads .pcap and .pcapng files, as saved by Wireshark, tcpdump and similar programs.";
         return;
       }
     }
@@ -824,7 +824,7 @@
     }
     var links = Object.keys(a.links).map(function (k) { return LINKS[k] || ("link type " + k); }).filter(function (x, i2, arr) { return arr.indexOf(x) === i2; });
     var res = {
-      tool: "PacketAutopsy " + PT.VERSION,
+      tool: "Packet Autopsy " + PT.VERSION,
       file: { name: fileName || "", size: fileSize || this.read, format: this.format === "pcapng" ? "pcapng" : this.format === "pcap" ? "pcap" : "", links: links, snap: this.snap },
       totals: { packets: T.packets, bytes: T.bytes, first: T.first, last: T.first === null ? null : T.last, seconds: T.first === null ? 0 : Math.max(0, T.last - T.first), truncated: T.truncated },
       unread: Object.keys(a.unread).map(function (k) { return { why: k, packets: a.unread[k] }; }),
@@ -945,7 +945,7 @@
   }
   PT.report = function (res) {
     var v = PT.verdict(res), o = [];
-    o.push("# PacketAutopsy report" + (res.file.name ? ": " + md(res.file.name) : ""), "");
+    o.push("# Packet Autopsy report" + (res.file.name ? ": " + md(res.file.name) : ""), "");
     o.push("**" + v.head + ".** " + v.text, "");
     o.push(mdTable(["", ""], [
       ["File", (res.file.name || "") + " (" + PT.bytes(res.file.size) + ", " + res.file.format + ", " + res.file.links.join(" + ") + ")"],
